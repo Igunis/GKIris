@@ -31,7 +31,13 @@
 
 - `source_snapshot.json`: 이번 수작업 검토의 소스 HEAD와 검토 파일 SHA-256.
 - `pilot_cases.json`: procfs, 익명 FD, 문자 장치의 첫 개발용 사례 3건. 빌드·실기기 결과는 아직 확인하지 않음.
+- `development_cases.json`: 소스에서 독립적으로 검토한 Binder ioctl, eventfd, 블록 VFS,
+  소켓, sysctl, Netlink 및 ARM64 native/AArch32 compat 시스템 콜 8건. 최종 보류 표본은 아님.
 - `validate_cases.py`: 소스 파일 해시, 사례 필수 필드, 근거 파일·줄 번호를 확인. 근거의 **의미**가 옳다는 증명은 아님.
+- `project_analysis.py`: 대용량 분석 JSON을 스트리밍하며 `analysis_locator`와 정확히 일치하는 항목을 사례별 예측으로 바꿈.
+- `compare.py`: 미확인·판단 보류를 따로 집계하고, 사례 표본의 판정 정확도와 판단 가능 비율을 분리함.
+- `coverage.py`: 계획한 9개 계열의 사례 수와 보류 표본 최소 수를 검사하되 전 커널 재현율로 해석하지 않음.
+- `known_gaps.md`: 개발용 사례에서 드러난 분석기 연결 누락과 오연결 방지 조건.
 
 현재 작업 공간에서의 형식·스냅샷 확인:
 
@@ -39,4 +45,40 @@
 python3 evaluation/validate_cases.py --source ../environ/android-kernel-gki/common
 ```
 
-다음 작업은 위 절차대로 별도의 개발·보류 사례집을 만드는 것이다. 단순 검색 기준선은 이 디렉터리의 라벨을 고정한 뒤 비교한다.
+다음 작업은 위 절차대로 계열별 정상·제외·조건부 사례를 더 채우고, 별도 보류
+표본을 고정하는 것이다. 현재 8건은 개발 과정에서 확인할 수 있는 표본이며
+최종 정확도 추정에는 사용하지 않는다.
+
+```sh
+PYTHONPATH=src ../.venv/bin/python -m evaluation.coverage \
+  --cases evaluation/pilot_cases.json \
+  --cases evaluation/development_cases.json \
+  --output output/phase1/review-coverage.json
+```
+
+## 비교 실행
+
+각 사례의 `analysis_locator`는 분석 결과의 소스 경로·연산·핸들러와, 필요한
+경우 객체 이름을 정확히 지정한다. 일치 항목이 없으면 기준선/분석기의
+`NOT_FOUND`이지 소스 부재 증명이 아니다. 중복으로 일치하면 `UNKNOWN`으로
+보류한다. 시스템 콜은 별도로 ABI·번호·테이블 핸들러 표현식으로 찾으며,
+테이블 엔트리 발견을 최종 구현 확인으로 승격하지 않는다. 아래 명령의
+`pilot` 결과는 도구 동작 시험이며 최종 성능 수치가 아니다.
+
+```sh
+PYTHONPATH=src ../.venv/bin/python -m evaluation.project_analysis \
+  --analysis output/phase1/analysis.json --cases evaluation/pilot_cases.json \
+  --source ../environ/android-kernel-gki/common \
+  --snapshot evaluation/source_snapshot.json \
+  --output output/phase1/analyzer-pilot-predictions.json
+PYTHONPATH=src ../.venv/bin/python -m evaluation.compare \
+  --cases evaluation/pilot_cases.json \
+  --predictions output/phase1/analyzer-pilot-predictions.json \
+  --split pilot --output output/phase1/analyzer-pilot-comparison.json
+```
+
+현재 `analysis.json`은 아직 없으므로 분석기 비교는 빌드·색인 통합 뒤 수행한다.
+`ARTIFACTS_PROVIDED`는 산출물 파일의 존재만 가리키며 입력들이 동일 빌드에서
+나왔다는 검증이 아니다. 평가 도구는 별도 검증 절차가 갖춰질 때까지 빌드 축을
+`UNKNOWN`으로 투영한다. 실제 기기 실행 결과는 이 도구에 입력되지 않는다.
+비교 결과에는 전체 합계뿐 아니라 계열별 판단 가능 비율과 판정 정확도를 남긴다.

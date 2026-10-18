@@ -24,6 +24,7 @@ class ValidateCasesTests(unittest.TestCase):
             "id": "C-1", "split": "pilot", "family": "syscall", "abi": "arm64_native",
             "endpoint": "example", "operation": "call", "object": "example",
             "handler": "handler", "source_presence": "PRESENT",
+            "analysis_locator": {"path": "case.c", "operation": "read", "handler": "handler"},
             "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
             "source_path_status": "CREATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
             "build_conditions": [], "runtime_conditions": [],

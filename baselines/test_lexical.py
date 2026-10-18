@@ -20,8 +20,15 @@ class LexicalBaselineTests(unittest.TestCase):
             self.assertEqual(scan_file(root, Path("sample.c")), [{
                 "path": "sample.c", "line": 2, "structure_guess": "file_operations",
                 "object_guess": "sample_fops", "field": "unlocked_ioctl",
-                "handler": "sample_ioctl",
+                "handler": "sample_ioctl", "value_kind": "IDENTIFIER_CANDIDATE",
             }])
+
+    def test_null_slot_is_not_marked_as_handler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "null.c").write_text("struct file_operations f = { .compat_ioctl = NULL };\n",
+                                         encoding="utf-8")
+            self.assertEqual(scan_file(root, Path("null.c"))[0]["value_kind"], "NULL_SLOT")
 
     def test_inactive_branch_is_not_filtered(self):
         with tempfile.TemporaryDirectory() as directory:

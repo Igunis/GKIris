@@ -10,7 +10,7 @@ from pathlib import Path
 
 REQUIRED = {
     "id", "split", "family", "abi", "endpoint", "operation", "object",
-    "handler", "source_presence", "handler_link", "build_status",
+    "handler", "analysis_locator", "source_presence", "handler_link", "build_status",
     "source_path_status", "runtime_status", "build_conditions",
     "runtime_conditions", "evidence", "limitations",
 }
@@ -59,6 +59,18 @@ def validate(source_root: Path, snapshot_path: Path, cases_path: Path) -> tuple[
         seen.add(case_id)
         if case["split"] not in {"pilot", "development", "holdout"}:
             raise ValueError(f"invalid split for {case_id}")
+        locator = case["analysis_locator"]
+        required_locator = ({"path", "abi", "number", "handler_expression"}
+                            if isinstance(locator, dict) and locator.get("kind") == "syscall"
+                            else {"path", "operation", "handler"})
+        if not isinstance(locator, dict) or not required_locator <= locator.keys():
+            raise ValueError(f"invalid analysis locator for {case_id}")
+        if locator["path"] not in hashes:
+            raise ValueError(f"locator source has no snapshot hash: {case_id}")
+        if any(not isinstance(value, str) or not value for key, value in locator.items()
+               if key != "number") or ("number" in locator and
+                                   (not isinstance(locator["number"], int) or isinstance(locator["number"], bool))):
+            raise ValueError(f"empty analysis locator value: {case_id}")
         if not isinstance(case["evidence"], list) or not case["evidence"]:
             raise ValueError(f"case has no evidence: {case_id}")
         for item in case["evidence"]:

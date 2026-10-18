@@ -8,9 +8,23 @@ import re
 from pathlib import Path
 
 
+# An independent, type-agnostic superset of callback slots across the target
+# families. The broadness is intentional: lexical false positives stay visible.
 FIELDS = (
-    "unlocked_ioctl", "compat_ioctl", "read", "read_iter", "write",
-    "write_iter", "show", "store", "proc_handler",
+    "unlocked_ioctl", "compat_ioctl", "ioctl", "open", "read", "write",
+    "read_iter", "write_iter", "poll", "mmap", "llseek", "release",
+    "flush", "fsync", "fasync", "splice_read", "splice_write", "fallocate",
+    "uring_cmd", "get_unmapped_area", "iterate", "iterate_shared", "getgeo",
+    "set_read_only", "bind", "connect", "accept", "socketpair", "listen",
+    "shutdown", "sendmsg", "recvmsg", "setsockopt", "getsockopt", "getname",
+    "create", "proc_open", "proc_read", "proc_read_iter", "proc_write",
+    "proc_lseek", "proc_poll", "proc_ioctl", "proc_compat_ioctl",
+    "proc_mmap", "proc_release", "proc_get_unmapped_area", "start", "next",
+    "stop", "show", "store", "proc_handler", "doit", "dumpit", "done",
+    "pre_doit", "post_doit", "input", "unbind", "newlink", "changelink",
+    "dellink", "get_size", "fill_info", "validate", "init_fs_context",
+    "mount", "kill_sb", "make_item", "make_group", "drop_item", "allow_link",
+    "drop_link", "get_tstamp", "get_tstamp64", "sendpage", "close",
 )
 FIELD_RE = re.compile(r"\.\s*(" + "|".join(FIELDS) + r")\s*=\s*([A-Za-z_]\w*)\b")
 STRUCT_RE = re.compile(r"\bstruct\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*(?:\[[^]]*\])?\s*=\s*\{")
@@ -35,6 +49,7 @@ def scan_file(source_root: Path, relative: Path) -> list[dict]:
                 "object_guess": object_name,
                 "field": match.group(1),
                 "handler": match.group(2),
+                "value_kind": "NULL_SLOT" if match.group(2) == "NULL" else "IDENTIFIER_CANDIDATE",
             })
         if "};" in line:
             structure = object_name = None
@@ -49,7 +64,7 @@ def scan(source_root: Path, files: list[Path] | None = None) -> dict:
     for relative in files:
         matches.extend(scan_file(source_root, relative))
     return {
-        "schema": "lexical-baseline/1",
+        "schema": "lexical-baseline/2",
         "source_root": str(source_root),
         "files_scanned": len(files),
         "matches": matches,
@@ -58,6 +73,7 @@ def scan(source_root: Path, files: list[Path] | None = None) -> dict:
             "No registration, FD creation, or actual object reachability proof",
             "Object names are lexical guesses and may be wrong",
             "Registration macros and delegated callbacks are usually missed",
+            "NULL_SLOT entries are empty callback slots, not callable handlers",
         ],
     }
 

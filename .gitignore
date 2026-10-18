@@ -1,11 +1,37 @@
+# Local Python environments and caches
 .venv/
 .venv-gki/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Build and analyzer outputs
 build/
 dist/
-output/phase1/
+/output/
+*.sqlite3
+*.sqlite3-journal
+
+# Editor, operating-system, and temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+*~
+.DS_Store
+Thumbs.db
+/tmp/
+/temp/

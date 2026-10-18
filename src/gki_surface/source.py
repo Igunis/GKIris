@@ -1,0 +1,508 @@
+"""Whole-tree, inactive-branch-preserving source inventory.
+
+Tree-sitter supplies syntax, not C type checking. Candidate evidence is deliberately
+kept distinct from compiler-confirmed facts and runtime registration.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import zlib
+from bisect import bisect_right
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from tree_sitter import Language, Parser
+import tree_sitter_c
+
+from .config import conjunction, preprocessor_guards
+from .model import SCHEMA, identity
+from .rules import CONTAINERS, DRIVER_MACROS, REGISTRATION_MACROS, REGISTRATIONS, ROOT_MACROS, RULE_VERSION, TYPES
+
+IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
+
+
+def nodes(node):
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(reversed(current.named_children))
+
+
+def text(node, data: bytes) -> str:
+    return data[node.start_byte:node.end_byte].decode("utf-8", errors="replace") if node else ""
+
+
+def declarator_name(node, data: bytes) -> str:
+    if not node:
+        return ""
+    if node.type in ("identifier", "field_identifier"):
+        return text(node, data)
+    child = node.child_by_field_name("declarator")
+    if child:
+        return declarator_name(child, data)
+    for child in node.named_children:
+        if child.type not in ("parameter_list", "attribute_specifier"):
+            result = declarator_name(child, data)
+            if result:
+                return result
+    return ""
+
+
+def references(value: str) -> list[str]:
+    without_strings = re.sub(r'"(?:\\.|[^"\\])*"', "", value)
+    return sorted(set(IDENT.findall(without_strings)) - {"NULL", "true", "false", "sizeof", "struct", "const"})
+
+
+def ancestor(node, kind: str):
+    parent = node.parent
+    while parent:
+        if parent.type == kind:
+            return parent
+        parent = parent.parent
+    return None
+
+
+def node_guard(node, data: bytes, guards: list[str]) -> str:
+    terms = [guards[node.start_point.row] if node.start_point.row < len(guards) else "1"]
+    child, parent = node, node.parent
+    while parent:
+        if parent.type == "if_statement":
+            condition = text(parent.child_by_field_name("condition"), data)
+            consequence = parent.child_by_field_name("consequence")
+            alternative = parent.child_by_field_name("alternative")
+            if consequence and consequence.start_byte <= child.start_byte < consequence.end_byte:
+                terms.append(condition)
+            elif alternative and alternative.start_byte <= child.start_byte < alternative.end_byte:
+                terms.append(f"!({condition})")
+        child, parent = parent, parent.parent
+    return conjunction(*terms)
+
+
+def parse_file(path: str, data: bytes) -> dict:
+    parser = Parser(Language(tree_sitter_c.language()))
+    decoded = data.decode("utf-8", errors="replace")
+    guards = preprocessor_guards(decoded)
+    directive_lines = []
+    continuing = False
+    for raw in decoded.splitlines():
+        directive = continuing or raw.lstrip().startswith("#")
+        directive_lines.append(directive)
+        continuing = directive and raw.rstrip().endswith("\\")
+    # TS-C does not accept every placement of #if inside initializers. Blank
+    # only conditional directive lines, retaining byte offsets and ALL branches.
+    lines = data.splitlines(keepends=True)
+    continuation = False
+    for number, line in enumerate(lines):
+        conditional = bool(re.match(rb"\s*#\s*(?:if|ifdef|ifndef|elif|else|endif)\b", line))
+        if conditional or continuation:
+            continuation = line.rstrip().endswith(b"\\")
+            lines[number] = bytes(c if c in (10, 13) else 32 for c in line)
+    normalized = b"".join(lines)
+    # Kernel storage qualifiers are macros, not C syntax. Preserve offsets.
+    normalized = re.sub(rb"\b__(?:ro_after_init|read_mostly|initdata|initconst|exitdata|cacheline_aligned|cacheline_aligned_in_smp)\b",
+                        lambda m: b" " * len(m[0]), normalized)
+    root = parser.parse(normalized).root_node
+    result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
+              "diagnostics": [], "syscalls": [], "includes": []}
+    function_ranges = []
+    all_nodes = list(nodes(root))
+    for node in all_nodes:
+        if node.type != "function_definition":
+            continue
+        name = declarator_name(node.child_by_field_name("declarator"), data)
+        syscall = re.search(r"\b(COMPAT_)?SYSCALL_DEFINE\d+\s*\(\s*(\w+)", text(node, data).split("{", 1)[0])
+        if syscall:
+            name = ("compat_sys_" if syscall[1] else "sys_") + syscall[2]
+        if not name:
+            continue
+        body = node.child_by_field_name("body")
+        content = re.sub(r"/\*.*?\*/|//[^\n]*", "", text(body, data), flags=re.S).strip()
+        pure = bool(re.fullmatch(r"\{\s*(?:return\s+(?:-?\d+|-E[A-Z0-9_]+|NULL)\s*;)?\s*\}", content))
+        params = []
+        declaration = node.child_by_field_name("declarator")
+        for part in nodes(declaration):
+            if part.type == "parameter_declaration":
+                params.append(declarator_name(part.child_by_field_name("declarator"), data))
+        fn = {"id": identity(path, name, node.start_point.row + 1), "name": name, "path": path,
+              "line": node.start_point.row + 1, "guard": node_guard(node, data, guards),
+              "params": params, "static": bool(re.search(r"\bstatic\b", text(node, data).split("{", 1)[0])),
+              "trivial_stub": pure, "stub_body": content if pure else None}
+        fn["returns"] = [{"value": text(n.named_children[0], data), "guard": node_guard(n, data, guards)}
+                         for n in nodes(body) if n.type == "return_statement" and n.named_children]
+        result["functions"].append(fn)
+        if syscall:
+            result["roots"].append({"kind": "syscall", "function": name, "path": path,
+                                    "line": node.start_point.row + 1, "guard": fn["guard"]})
+        function_ranges.append((node.start_byte, node.end_byte, fn))
+
+    # SYSCALL_DEFINE is a macro declaration, so TS may not produce a C
+    # function_definition. Keep its lexical body as a source-backed root.
+    for macro in re.finditer(rb"\b((?:COMPAT_)?SYSCALL_DEFINE\d+)\s*\(\s*(\w+)", data):
+        open_at = data.find(b"(", macro.start())
+        depth, close_at = 0, None
+        for at in range(open_at, min(len(data), open_at + 4096)):
+            if data[at] == 40:
+                depth += 1
+            elif data[at] == 41:
+                depth -= 1
+                if depth == 0:
+                    close_at = at
+                    break
+        if close_at is None:
+            continue
+        brace = data.find(b"{", close_at + 1, close_at + 256)
+        if brace < 0 or b";" in data[close_at + 1:brace]:
+            continue
+        depth, end = 0, None
+        for at in range(brace, len(data)):
+            if data[at] == 123:
+                depth += 1
+            elif data[at] == 125:
+                depth -= 1
+                if depth == 0:
+                    end = at + 1
+                    break
+        if end is None:
+            continue
+        line = data.count(b"\n", 0, macro.start()) + 1
+        name = ("compat_sys_" if macro[1].startswith(b"COMPAT_") else "sys_") + macro[2].decode()
+        if any(f["name"] == name and f["line"] == line for f in result["functions"]):
+            continue
+        args = data[open_at + 1:close_at].decode("utf-8", errors="replace").split(",")
+        params = [args[i].strip() for i in range(2, len(args), 2)]
+        fn = {"id": identity(path, name, line), "name": name, "path": path, "line": line,
+              "guard": guards[line - 1], "params": params, "static": False,
+              "trivial_stub": False, "stub_body": None, "returns": []}
+        result["functions"].append(fn)
+        result["roots"].append({"kind": "syscall", "function": name, "path": path,
+                                "line": line, "guard": fn["guard"]})
+        function_ranges.append((macro.start(), end, fn))
+
+    function_ranges.sort(key=lambda item: item[0])
+
+    function_starts = [item[0] for item in function_ranges]
+    def owner(node):
+        index = bisect_right(function_starts, node.start_byte) - 1
+        return function_ranges[index][2] if index >= 0 and node.start_byte < function_ranges[index][1] else None
+
+    for node in all_nodes:
+        if node.type == "ERROR":
+            result["diagnostics"].append({"path": path, "line": node.start_point.row + 1,
+                                          "reason": "C_SYNTAX_UNRESOLVED", "excerpt": text(node, data)[:160]})
+        if node.type == "struct_specifier":
+            name_node = node.child_by_field_name("name")
+            body = node.child_by_field_name("body")
+            if name_node and body:
+                fields = []
+                for declaration in body.named_children:
+                    if declaration.type == "field_declaration":
+                        fields.extend(text(f, data) for f in nodes(declaration) if f.type == "field_identifier")
+                if fields:
+                    result["layouts"].append({"name": text(name_node, data), "fields": fields,
+                        "path": path, "line": node.start_point.row + 1})
+        if node.type == "declaration":
+            type_node = node.child_by_field_name("type")
+            type_text = text(type_node, data)
+            match = re.search(r"\bstruct\s+(\w+)", type_text)
+            if not match:
+                continue
+            struct = match[1]
+            for item in node.named_children:
+                if item.type != "init_declarator":
+                    continue
+                name = declarator_name(item.child_by_field_name("declarator"), data)
+                init = item.child_by_field_name("value")
+                if not name or not init:
+                    continue
+                entries = [(name, init)]
+                if init.type == "initializer_list":
+                    nested = [c for c in init.named_children if c.type == "initializer_list"]
+                    if nested:
+                        entries = [(f"{name}[{i}]", value) for i, value in enumerate(nested)]
+                for entry_name, value in entries:
+                    fields = []
+                    positional = []
+                    if value.type == "initializer_list":
+                        positional = [{"value": text(child, data), "line": child.start_point.row + 1,
+                            "guard": node_guard(child, data, guards)} for child in value.named_children
+                            if child.type not in {"initializer_pair", "comment"}]
+                    for pair in nodes(value):
+                        if pair.type != "initializer_pair":
+                            continue
+                        designators = [text(n, data).lstrip(".") for n in pair.named_children if n.type == "field_designator"]
+                        if not designators:
+                            continue
+                        val = pair.child_by_field_name("value") or pair.named_children[-1]
+                        if val.type == "initializer_list":
+                            continue
+                        fields.append({"field": ".".join(designators), "value": text(val, data),
+                                       "line": pair.start_point.row + 1, "guard": node_guard(pair, data, guards)})
+                    if not fields and not positional and struct not in TYPES and struct not in CONTAINERS:
+                        # Pointer arrays are important bridges for attribute groups.
+                        if not references(text(value, data)):
+                            continue
+                    fn = owner(node)
+                    obj = {"id": identity(path, entry_name, value.start_point.row + 1), "name": entry_name,
+                           "base_name": name, "struct": struct, "path": path, "line": value.start_point.row + 1,
+                           "guard": node_guard(node, data, guards), "fields": fields,
+                           "positional": positional,
+                           "references": references(text(value, data)), "owner": fn["id"] if fn else None,
+                           "static": bool(re.search(r"\bstatic\b", text(node, data).split("=", 1)[0])),
+                           "origin": "tree_sitter"}
+                    result["objects"].append(obj)
+        elif node.type == "call_expression":
+            callee = text(node.child_by_field_name("function"), data)
+            args_node = node.child_by_field_name("arguments")
+            args = [text(n, data) for n in args_node.named_children if n.type != "comment"] if args_node else []
+            fn = owner(node)
+            call = {"callee": callee, "args": args, "path": path, "line": node.start_point.row + 1,
+                    "offset": node.start_byte, "guard": node_guard(node, data, guards), "owner": fn["id"] if fn else None}
+            result["calls"].append(call)
+            if callee in {"proc_create_single", "proc_create_single_data", "single_open"}:
+                show_at = 3 if callee.startswith("proc_create") else 1
+                if len(args) > show_at and re.fullmatch(r"&?\w+", args[show_at]):
+                    handler = args[show_at].lstrip("&")
+                    modeled_name = f"__{callee}_show_{node.start_byte}"
+                    modeled = {"id": identity(path, modeled_name, node.start_point.row + 1),
+                        "name": modeled_name, "base_name": modeled_name, "struct": "seq_operations",
+                        "path": path, "line": node.start_point.row + 1, "guard": call["guard"],
+                        "fields": [{"field": "show", "value": handler, "line": node.start_point.row + 1,
+                                    "guard": call["guard"]}], "references": [handler],
+                        "owner": fn["id"] if fn else None, "static": True,
+                        "origin": "modeled_registration"}
+                    result["objects"].append(modeled)
+                    call["modeled_object_id"] = modeled["id"]
+            if callee in ROOT_MACROS and args and not directive_lines[node.start_point.row]:
+                result["roots"].append({**call, "function": args[0], "kind": "init"})
+            elif callee in DRIVER_MACROS and args and not directive_lines[node.start_point.row]:
+                result["roots"].append({**call, "object": args[0], "kind": "driver"})
+            elif callee.startswith(("SYSCALL_DEFINE", "COMPAT_SYSCALL_DEFINE")) and args:
+                result["syscalls"].append({**call, "name": args[0], "compat": callee.startswith("COMPAT_")})
+        elif node.type == "assignment_expression":
+            fn = owner(node)
+            result["assignments"].append({"left": text(node.child_by_field_name("left"), data),
+                                           "right": text(node.child_by_field_name("right"), data),
+                                           "path": path, "line": node.start_point.row + 1,
+                                           "offset": node.start_byte,
+                                           "guard": node_guard(node, data, guards), "owner": fn["id"] if fn else None})
+
+    # Kernel declaration macros often recover as declarations/ERROR, not calls.
+    # Parse their argument lists with TS when possible, and retain explicit failures.
+    seen_roots = {(r.get("function", r.get("object")), r["line"]) for r in result["roots"]}
+    for match in re.finditer(r"\b(" + "|".join(sorted(ROOT_MACROS | DRIVER_MACROS)) + r")\s*\(\s*(\w+)\s*\)", decoded):
+        line = decoded.count("\n", 0, match.start()) + 1
+        if (match[2], line) not in seen_roots and not directive_lines[line - 1]:
+            kind = "driver" if match[1] in DRIVER_MACROS else "init"
+            result["roots"].append({"callee": match[1], "kind": kind,
+                                    "object" if kind == "driver" else "function": match[2],
+                                    "path": path, "line": line, "guard": guards[line - 1]})
+    for match in re.finditer(r"\b(module_misc_device|builtin_misc_device|module_driver|builtin_driver)\s*\(\s*(\w+)(?:\s*,\s*(\w+))?", decoded):
+        line = decoded.count("\n", 0, match.start()) + 1
+        if directive_lines[line - 1]:
+            continue
+        api = "misc_register" if "misc_device" in match[1] else match[3]
+        if not api:
+            result["diagnostics"].append({"path": path, "line": line, "reason": "REGISTRATION_MACRO_ARGUMENT_UNRESOLVED", "macro": match[1]})
+            continue
+        if api not in REGISTRATIONS:
+            result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_REGISTRATION_API", "macro": match[1], "api": api})
+            continue
+        synthetic = f"__gki_surface_{match[1]}_{line}"
+        fn = {"id": identity(path, synthetic, line), "name": synthetic, "path": path, "line": line,
+              "guard": guards[line - 1], "params": [], "static": True, "trivial_stub": False,
+              "stub_body": None, "returns": [], "origin": "modeled_macro"}
+        result["functions"].append(fn)
+        result["roots"].append({"kind": "init", "function": synthetic, "path": path,
+                                "line": line, "guard": fn["guard"], "macro": match[1]})
+        result["calls"].append({"callee": api, "args": [match[2]], "path": path, "line": line,
+                                "offset": match.start(), "guard": fn["guard"], "owner": fn["id"],
+                                "origin": "modeled_macro"})
+    # Known attribute/fops declaration macros. No guess is made for unknown macros.
+    macros = re.compile(r"\b(DEVICE_ATTR|DRIVER_ATTR|BUS_ATTR|CLASS_ATTR|CONFIGFS_ATTR|DEVICE_ATTR_RO|DEVICE_ATTR_WO|DEVICE_ATTR_RW|DEFINE_SHOW_ATTRIBUTE|DEFINE_PROC_SHOW_ATTRIBUTE)\s*\(([^;]*?)\)\s*;", re.S)
+    for match in macros.finditer(decoded):
+        line = decoded.count("\n", 0, match.start()) + 1
+        if directive_lines[line - 1]:
+            continue
+        macro, args = match[1], [v.strip() for v in match[2].split(",")]
+        fields, struct, name = [], "", ""
+        if macro.startswith("DEFINE_") and len(args) == 1:
+            struct = "proc_ops" if "PROC" in macro else "file_operations"
+            name = args[0] + ("_proc_ops" if "PROC" in macro else "_fops")
+            # The show callback is recorded as an explicit macro expansion bridge.
+            struct, name = "seq_operations", args[0] + "_show_macro"
+            fields = [("show", args[0] + "_show")]
+            fops_name = args[0] + ("_proc_ops" if "PROC" in macro else "_fops")
+            fops_struct = "proc_ops" if "PROC" in macro else "file_operations"
+            read_field = "proc_read" if "PROC" in macro else "read"
+            result["objects"].append({"id": identity(path, fops_name, line), "name": fops_name, "base_name": fops_name,
+                "struct": fops_struct, "path": path, "line": line, "guard": guards[line - 1],
+                "fields": [{"field": read_field, "value": "seq_read", "line": line, "guard": guards[line - 1]},
+                           {"field": "__modeled_seq_bridge", "value": name, "line": line, "guard": guards[line - 1]}],
+                "references": [name, "seq_read"], "owner": None, "static": True, "origin": "modeled_macro", "macro": macro})
+        elif macro == "CONFIGFS_ATTR" and len(args) == 2:
+            struct, name = "configfs_attribute", args[0] + "attr_" + args[1]
+            fields = [("show", args[0] + args[1] + "_show"), ("store", args[0] + args[1] + "_store")]
+        elif macro.endswith(("_RO", "_WO", "_RW")) and len(args) == 1:
+            struct, name = "device_attribute", "dev_attr_" + args[0]
+            fields = [(field, args[0] + "_" + field) for field in ("show", "store")
+                      if (field == "show" and not macro.endswith("_WO")) or (field == "store" and not macro.endswith("_RO"))]
+        elif len(args) == 4:
+            prefix = macro.split("_")[0].lower()
+            struct = prefix + "_attribute"
+            name = ("dev" if prefix == "device" else prefix) + "_attr_" + args[0]
+            fields = [("show", args[2]), ("store", args[3])]
+        if struct:
+            result["objects"].append({"id": identity(path, name, line), "name": name, "base_name": name,
+                "struct": struct, "path": path, "line": line, "guard": guards[line - 1],
+                "fields": [{"field": k, "value": v, "line": line, "guard": guards[line - 1]} for k, v in fields],
+                "references": sorted(set(v for _, v in fields)), "owner": None, "static": True,
+                "origin": "modeled_macro", "macro": macro})
+    known_macros = {m[1] for m in macros.finditer(decoded)}
+    for match in re.finditer(r"\b((?:\w+_ATTR\w*|DEFINE_\w*(?:FOPS|ATTRIBUTE)))\s*\(", decoded):
+        if match[1] not in known_macros:
+            line = decoded.count("\n", 0, match.start()) + 1
+            if not directive_lines[line - 1]:
+                result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_INTERFACE_MACRO", "macro": match[1]})
+    return result
+
+
+def source_scope(relative: str) -> str:
+    parts = Path(relative).parts
+    if parts[0] == "arch" and len(parts) > 1 and parts[1] != "arm64":
+        return "OTHER_ARCHITECTURE"
+    if parts[0] in {"tools", "scripts", "Documentation", "samples"}:
+        return "HOST_TOOL_DOCUMENTATION_OR_SAMPLE"
+    return "TARGET"
+
+
+def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | None = None) -> dict:
+    root = root.resolve()
+    result = {"schema": SCHEMA, "kind": "index", "rule_version": RULE_VERSION,
+              "source_root": str(root), "architecture": "arm64", "files": [],
+              "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
+              "diagnostics": [], "syscalls": [], "includes": []}
+    relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE")
+    tree_hash = hashlib.sha256()
+    count = 0
+    include_cache = {}
+    parser_digest = hashlib.sha256(Path(__file__).read_bytes() +
+        Path(__file__).with_name("config.py").read_bytes() +
+        Path(__file__).with_name("rules.py").read_bytes()).hexdigest()
+    cache = None
+    cached_since_commit = 0
+    if cache_path:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache = sqlite3.connect(cache_path)
+        cache.execute("CREATE TABLE IF NOT EXISTS parsed(path TEXT PRIMARY KEY, sha TEXT, parser TEXT, payload BLOB)")
+    pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
+    pending = []
+
+    def collect(entry, future):
+        nonlocal cached_since_commit
+        try:
+            parsed = future.result() if hasattr(future, "result") else future
+            for key, values in parsed.items():
+                result[key].extend(values)
+            entry["status"] = "PARSED_WITH_ERRORS" if parsed["diagnostics"] else "PARSED"
+            entry["objects"] = len(parsed["objects"])
+            if cache:
+                payload = zlib.compress(json.dumps(parsed, ensure_ascii=False, separators=(",", ":")).encode(), 3)
+                cache.execute("INSERT OR REPLACE INTO parsed VALUES(?,?,?,?)",
+                              (entry["path"], entry["sha256"], parser_digest, payload))
+                cached_since_commit += 1
+                if cached_since_commit >= 100:
+                    cache.commit()
+                    cached_since_commit = 0
+        except Exception as error:
+            entry["status"], entry["error"] = "PARSE_ERROR", f"{type(error).__name__}: {error}"
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in {".git", ".cache", "out", "__pycache__"} and not d.startswith("bazel-"))
+        for name in sorted(files):
+            path = Path(directory) / name
+            relative = path.relative_to(root).as_posix()
+            if path.suffix not in {".c", ".h", ".S", ".s", ".rs", ".tbl"} and name not in {"Kbuild", "Makefile"} and not name.startswith("Kconfig"):
+                continue
+            entry = {"path": relative, "scope": source_scope(relative)}
+            try:
+                data = path.read_bytes()
+            except OSError as error:
+                result["files"].append({**entry, "status": "READ_ERROR", "error": str(error)})
+                continue
+            entry["sha256"] = hashlib.sha256(data).hexdigest()
+            tree_hash.update(relative.encode() + b"\0" + entry["sha256"].encode())
+            if entry["scope"] != "TARGET":
+                entry["status"] = "OUT_OF_SCOPE"
+            elif path.suffix in {".S", ".s", ".rs"}:
+                entry["status"] = "UNSUPPORTED_LANGUAGE"
+            elif path.suffix not in {".c", ".h"}:
+                entry["status"] = "BUILD_OR_ABI_METADATA"
+            elif not relevant.search(data.decode("utf-8", errors="replace")):
+                entry["status"] = "NO_MODELED_INTERFACE_PATTERN"
+            else:
+                try:
+                    saved = cache.execute("SELECT payload FROM parsed WHERE path=? AND sha=? AND parser=?",
+                        (relative, entry["sha256"], parser_digest)).fetchone() if cache else None
+                    if saved:
+                        collect(entry, json.loads(zlib.decompress(saved[0])))
+                    elif pool:
+                        pending.append((entry, pool.submit(parse_file, relative, data)))
+                        if len(pending) >= workers * 4:
+                            collect(*pending.pop(0))
+                    else:
+                        collect(entry, parse_file(relative, data))
+                except Exception as error:
+                    entry["status"], entry["error"] = "PARSE_ERROR", f"{type(error).__name__}: {error}"
+            if entry["scope"] == "TARGET" and path.suffix in {".c", ".h"}:
+                decoded = data.decode("utf-8", errors="replace")
+                line_guards = preprocessor_guards(decoded)
+                for line_number, line in enumerate(decoded.splitlines(), 1):
+                    match = re.match(r'\s*#\s*include\s*([<"])([^>"]+)[>"]', line)
+                    if match:
+                        options = ([path.parent / match[2]] if match[1] == '"' else []) + [root / "include" / match[2], root / "arch/arm64/include" / match[2]]
+                        target = None
+                        for option in options:
+                            key = str(option)
+                            if key not in include_cache:
+                                resolved = option.resolve()
+                                include_cache[key] = resolved.relative_to(root).as_posix() if option.is_file() and resolved.is_relative_to(root) else None
+                            if include_cache[key]:
+                                target = include_cache[key]
+                                break
+                        if target:
+                            result["includes"].append({"path": relative, "target": target, "guard": line_guards[line_number - 1]})
+            result["files"].append(entry)
+            count += 1
+            if progress and count % 1000 == 0:
+                progress(count, len(result["objects"]))
+    for entry, future in pending:
+        collect(entry, future)
+    if pool:
+        pool.shutdown()
+    if cache:
+        cache.commit()
+        cache.close()
+    layouts = {}
+    for layout in result["layouts"]:
+        if len(layout["fields"]) > len(layouts.get(layout["name"], [])):
+            layouts[layout["name"]] = layout["fields"]
+    for obj in result["objects"]:
+        positional = obj.pop("positional", [])
+        if positional and not obj["fields"]:
+            names = layouts.get(obj["struct"], [])
+            if len(names) >= len(positional):
+                obj["fields"] = [{"field": names[i], **item} for i, item in enumerate(positional)]
+            else:
+                result["diagnostics"].append({"path": obj["path"], "line": obj["line"],
+                    "reason": "POSITIONAL_LAYOUT_UNRESOLVED", "struct": obj["struct"], "object": obj["name"]})
+    result["source_digest"] = tree_hash.hexdigest()
+    result["extractor_digest"] = parser_digest
+    result["limitations"] = ["Syntax candidates are not compiler type proofs.",
+        "Unknown macro-generated declarations and unsupported languages may hide interfaces.",
+        "Functions in files without a modeled pattern are not part of the source call graph.",
+        "Unknown callees and absent paths never prove non-registration."]
+    return result

@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .analysis import Analyzer
+from .build import extract_ast, import_build
+from .config import Config
+from .model import read_json, write_json
+from .source import index_tree
+from .syscalls import attach_created_interfaces, syscall_inventory
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="gki-surface", description="GKI static interface inventory; not a runtime access verdict")
+    sub = parser.add_subparsers(dest="command", required=True)
+    index = sub.add_parser("index", help="Index the whole source, including inactive branches")
+    index.add_argument("--source", type=Path, required=True)
+    index.add_argument("--output", type=Path, required=True)
+    index.add_argument("--workers", type=int, default=4)
+    index.add_argument("--cache", type=Path, help="Resumable cache of parsed source files")
+    build = sub.add_parser("build-import", help="Import config, compilation database and artifacts")
+    build.add_argument("--source", type=Path, required=True)
+    build.add_argument("--config", type=Path, required=True)
+    build.add_argument("--config-kind", choices=["final", "fragment"], default="final")
+    build.add_argument("--compdb", type=Path)
+    build.add_argument("--artifact", type=Path, action="append", default=[])
+    build.add_argument("--target", default="//common:kernel_aarch64")
+    build.add_argument("--output", type=Path, required=True)
+    ast = sub.add_parser("ast", help="Replay sanitized Clang commands and summarize ASTs")
+    ast.add_argument("--build", type=Path, required=True)
+    ast.add_argument("--output-dir", type=Path, required=True)
+    ast.add_argument("--file", action="append")
+    ast.add_argument("--compiler")
+    ast.add_argument("--timeout", type=int, default=180)
+    analyze = sub.add_parser("analyze")
+    analyze.add_argument("--index", type=Path, required=True)
+    analyze.add_argument("--build", type=Path, required=True)
+    analyze.add_argument("--ast", type=Path)
+    analyze.add_argument("--output", type=Path, required=True)
+    explain = sub.add_parser("explain")
+    explain.add_argument("--analysis", type=Path, required=True)
+    explain.add_argument("--id")
+    explain.add_argument("--handler")
+    summary = sub.add_parser("summary")
+    summary.add_argument("--analysis", type=Path, required=True)
+    report = sub.add_parser("report")
+    report.add_argument("--analysis", type=Path, required=True)
+    report.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "index":
+            if not 1 <= args.workers <= 16:
+                parser.error("--workers must be between 1 and 16")
+            result = index_tree(args.source, lambda n, o: print(f"Scanned {n} files; {o} objects", file=sys.stderr, flush=True), args.workers, args.cache)
+            write_json(args.output, result)
+            print(f"Indexed {len(result['files'])} files, {len(result['objects'])} objects")
+        elif args.command == "build-import":
+            result = import_build(args.source, args.config, args.compdb, args.artifact, args.target, args.config_kind)
+            write_json(args.output, result)
+            print(f"Imported {len(result['commands'])} translation units; {result['build_status']}")
+        elif args.command == "ast":
+            result = extract_ast(read_json(args.build, "build"), args.output_dir, args.file, args.compiler, args.timeout,
+                                 lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True))
+            write_json(args.output_dir / "manifest.json", result)
+            if any(e["status"] != "OK" for e in result["entries"]):
+                return 2
+        elif args.command == "analyze":
+            print("Reading source and build evidence", file=sys.stderr, flush=True)
+            index_data, build_data = read_json(args.index, "index"), read_json(args.build, "build")
+            result = Analyzer(index_data, build_data, read_json(args.ast, "ast") if args.ast else None).run(
+                lambda message: print(message, file=sys.stderr, flush=True))
+            result["syscalls"] = syscall_inventory(Path(index_data["source_root"]), Config(build_data["config"]["values"], build_data["config"]["kind"] == "final"), index_data)
+            attach_created_interfaces(result["syscalls"], result["interfaces"])
+            result["summary"]["syscalls"] = len(result["syscalls"])
+            write_json(args.output, result)
+            print(json.dumps(result["summary"], ensure_ascii=False, indent=2))
+        elif args.command == "explain":
+            if not args.id and not args.handler:
+                parser.error("explain requires --id or --handler")
+            result = read_json(args.analysis, "analysis")
+            matches = [i for i in result["interfaces"] + result.get("syscalls", []) if
+                       (args.id and i["id"] == args.id) or (args.handler and i.get("handler", i.get("handler_expression")) == args.handler)]
+            print(json.dumps(matches, ensure_ascii=False, indent=2))
+            return 0 if matches else 1
+        elif args.command == "report":
+            from .report import markdown
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(markdown(read_json(args.analysis, "analysis")), encoding="utf-8")
+        else:
+            print(json.dumps(read_json(args.analysis, "analysis")["summary"], ensure_ascii=False, indent=2))
+        return 0
+    except (ValueError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

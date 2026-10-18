@@ -21,7 +21,7 @@ src/gki_surface/       후보 색인, 설정·빌드 해석, AST, 등록 경로 
 tests/                 작은 커널 fixture와 실제 GKI 소스의 수동 검토 사례
 docs/phase1-analyzer.md  설치·실행 방법, 상태 해석, 알려진 한계
 docs/WORK_SUMMARY.md     지금까지의 구현·검증 기록
-TODO.md                  세 명의 병렬 작업 분담과 완료 기준
+TODO.md                  touch·sky의 병렬 작업과 완료 기준
 output/phase1/           생성된 JSON·캐시·빌드 산출물( Git 추적 제외 )
 ```
 
@@ -39,6 +39,6 @@ python3 -m venv .venv
 .venv/bin/gki-surface --help
 ```
 
-빌드, 색인, AST, 분석 명령과 판정 상태의 의미는 [사용법](docs/phase1-analyzer.md)에 있다. 현재 작업과 미완료 항목은 [작업 요약](docs/WORK_SUMMARY.md), 세 명의 분담은 [TODO](TODO.md)를 참고한다.
+빌드, 색인, AST, 분석 명령과 판정 상태의 의미는 [사용법](docs/phase1-analyzer.md)에 있다. 현재 작업과 미완료 항목은 [작업 요약](docs/WORK_SUMMARY.md), touch·sky의 분담은 [TODO](TODO.md)를 참고한다.
 
 외부 벤더 모듈, 실기기 실행, SELinux·DAC에 따른 주체별 접근 제어, ioctl 명령·인자 구조 복원은 1차 범위 밖이다. 이 단계의 완료 조건은 ‘모든 인터페이스를 증명’하는 것이 아니라, 조사한 범위와 누락·미확인 근거까지 재검토 가능하게 제시하는 것이다.

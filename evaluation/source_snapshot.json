@@ -1,0 +1,18 @@
+{
+  "source": "android14-6.1 common",
+  "head": "6612ef9d0b09420469e261578372ab3cc9aa9cf1",
+  "tracked_modified_files_in_checkout": 13,
+  "note": "The selected file hashes below, not HEAD alone, identify the reviewed source content. No analyzer output was used to label pilot cases.",
+  "sha256": {
+    "drivers/Makefile": "1a7f63af9e0788dd538f58c32082d065cf2470f5c8eb2e783ce37d94df0be377",
+    "drivers/char/Makefile": "2826511146e169a18bb2da60946ed7ccc379c1cf5c274fd861b59da74b2b9239",
+    "drivers/char/mem.c": "7d474e673c529df08c4b28fe53401e085a27c191a2dbca98cfcaa1332de4e090",
+    "drivers/char/random.c": "1994a67be25103831d9593eaf083a9a52736d6293707528001fad245ef8c55cb",
+    "fs/Makefile": "aa989cb0c83e9530668767baff51e6ada92f3cc5a9855e7f418fcda37c812b4a",
+    "fs/proc/Makefile": "52528c8be0e9add8e923558e0ff6d7399d8d6bb47da1173d080366bf868c93a1",
+    "fs/proc/version.c": "74bc61d499b21d57d2883b7715c30a393ea604c9bf1bcaca0488d98f8f5cf698",
+    "fs/proc/Kconfig": "4af616b9845f8485cc83bd7ae17be182445adb92d7aa30c38e5a2793810394d2",
+    "fs/signalfd.c": "0577a6834b63da54915b252a26d18e368f2afeae3a66d932474cbfa1df5deed6",
+    "init/Kconfig": "0a554c9b1ec4b9123957b4b5af76b5c99d1e509e194fa6a0e95ec0f5e14af0eb"
+  }
+}

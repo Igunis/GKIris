@@ -1,0 +1,82 @@
+[
+  {
+    "id": "PILOT-ANONFD-001",
+    "split": "pilot",
+    "family": "anonymous_fd",
+    "abi": "arm64_native",
+    "endpoint": "signalfd4-created anonymous FD",
+    "operation": "read",
+    "object": "signalfd_fops",
+    "handler": "signalfd_read",
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "CREATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_SIGNALFD"],
+    "runtime_conditions": ["signalfd4 is invoked with ufd == -1 and valid arguments", "allocation and anon_inode_getfd succeed"],
+    "evidence": [
+      {"path": "init/Kconfig", "line": 1680, "claim": "CONFIG_SIGNALFD is a Kconfig option"},
+      {"path": "fs/Makefile", "line": 31, "claim": "signalfd.o is selected by CONFIG_SIGNALFD"},
+      {"path": "fs/signalfd.c", "line": 249, "claim": "signalfd_fops.read points to signalfd_read"},
+      {"path": "fs/signalfd.c", "line": 267, "claim": "new signalfd creation is the ufd == -1 branch"},
+      {"path": "fs/signalfd.c", "line": 278, "claim": "the ufd == -1 branch passes signalfd_fops to anon_inode_getfd"},
+      {"path": "fs/signalfd.c", "line": 302, "claim": "the native signalfd4 syscall wrapper is defined here"},
+      {"path": "fs/signalfd.c", "line": 311, "claim": "the native signalfd4 wrapper calls do_signalfd4"}
+    ],
+    "limitations": ["syscall table and final linked implementation are not certified here", "no FD creation was observed at runtime"]
+  },
+  {
+    "id": "PILOT-PROCFS-001",
+    "split": "pilot",
+    "family": "procfs",
+    "abi": "abi_neutral",
+    "endpoint": "procfs entry named version",
+    "operation": "show/read",
+    "object": "proc_create_single(version)",
+    "handler": "version_proc_show",
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_PROC_FS"],
+    "runtime_conditions": ["proc_version_init executes as an fs_initcall", "procfs registration and mount succeed"],
+    "evidence": [
+      {"path": "fs/proc/Kconfig", "line": 2, "claim": "CONFIG_PROC_FS is a Kconfig option"},
+      {"path": "fs/Makefile", "line": 58, "claim": "the proc directory is selected by CONFIG_PROC_FS"},
+      {"path": "fs/proc/Makefile", "line": 25, "claim": "version.o is included in proc-y"},
+      {"path": "fs/proc/version.c", "line": 23, "claim": "proc_create_single links version to version_proc_show"},
+      {"path": "fs/proc/version.c", "line": 27, "claim": "proc_version_init is an fs_initcall"}
+    ],
+    "limitations": ["final build inclusion and runtime procfs entry creation are not verified"]
+  },
+  {
+    "id": "PILOT-CHAR-001",
+    "split": "pilot",
+    "family": "character_device",
+    "abi": "arm64_native",
+    "endpoint": "random character device, MEM_MAJOR minor 8",
+    "operation": "unlocked_ioctl",
+    "object": "random_fops",
+    "handler": "random_ioctl",
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": ["chr_dev_init and register_chrdev succeed", "memory_open selects devlist[8] and replaces filp->f_op", "the random device node is created and opened"],
+    "evidence": [
+      {"path": "drivers/Makefile", "line": 57, "claim": "the char directory is included in obj-y"},
+      {"path": "drivers/char/Makefile", "line": 6, "claim": "mem.o and random.o are listed in obj-y"},
+      {"path": "drivers/char/random.c", "line": 1489, "claim": "random_fops.unlocked_ioctl points to random_ioctl"},
+      {"path": "drivers/char/mem.c", "line": 715, "claim": "minor 8 devlist entry links random to random_fops"},
+      {"path": "drivers/char/mem.c", "line": 735, "claim": "memory_open replaces filp->f_op with the selected devlist fops"},
+      {"path": "drivers/char/mem.c", "line": 762, "claim": "chr_dev_init calls register_chrdev with memory_fops"},
+      {"path": "drivers/char/mem.c", "line": 780, "claim": "chr_dev_init calls device_create for non-empty devlist entries"},
+      {"path": "drivers/char/mem.c", "line": 787, "claim": "chr_dev_init is an fs_initcall"}
+    ],
+    "limitations": ["the conventional /dev/random pathname and successful registration were not observed", "the ioctl command and argument semantics are out of scope"]
+  }
+]

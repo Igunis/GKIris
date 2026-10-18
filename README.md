@@ -19,6 +19,8 @@
 ```text
 src/gki_surface/       후보 색인, 설정·빌드 해석, AST, 등록 경로 분석, CLI
 tests/                 작은 커널 fixture와 실제 GKI 소스의 수동 검토 사례
+evaluation/            분석기와 분리한 수작업 평가 규약·개발용 사례
+baselines/             분석기를 import하지 않는 단순 텍스트 검색 기준선
 docs/phase1-analyzer.md  설치·실행 방법, 상태 해석, 알려진 한계
 docs/WORK_SUMMARY.md     지금까지의 구현·검증 기록
 TODO.md                  touch·sky의 병렬 작업과 완료 기준

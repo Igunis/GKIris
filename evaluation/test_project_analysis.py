@@ -77,6 +77,33 @@ class ProjectAnalysisTests(unittest.TestCase):
 
 @unittest.skipUnless(GKI_ROOT.is_dir(), "GKI common source is not installed")
 class RealPilotProjectionTests(unittest.TestCase):
+    @staticmethod
+    def analyze_subset(selected: list[str], config_values: dict[str, str]) -> dict:
+        from gki_surface.analysis import Analyzer
+        from gki_surface.source import parse_file
+
+        index = {"source_root": str(GKI_ROOT), "source_digest": "reviewed-source-subset",
+                 "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [],
+                 "includes": [], "files": [], "diagnostics": [], "limitations": []}
+        for relative in selected:
+            data = (GKI_ROOT / relative).read_bytes()
+            parsed = parse_file(relative, data)
+            for key in ("objects", "functions", "calls", "roots", "assignments", "diagnostics"):
+                index[key].extend(parsed[key])
+            index["files"].append({"path": relative, "sha256": hashlib.sha256(data).hexdigest(),
+                                   "status": "PARSED"})
+        build = {"source_root": str(GKI_ROOT), "config": {"values": config_values,
+            "kind": "fragment", "sha256": "unverified-test-fragment"},
+            "commands": [], "build_status": "BUILD_NOT_VERIFIED"}
+        return Analyzer(index, build).run()
+
+    @staticmethod
+    def projected(analysis: dict, cases: list[dict]) -> list[dict]:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "analysis.json"
+            path.write_text(json.dumps(analysis), encoding="utf-8")
+            return project(path, cases)["predictions"]
+
     def test_real_native_and_compat_syscall_locators(self):
         from gki_surface.config import Config
         from gki_surface.syscalls import syscall_inventory
@@ -97,41 +124,33 @@ class RealPilotProjectionTests(unittest.TestCase):
         self.assertTrue(all(row["handler_link"] == "TABLE_ENTRY_EVIDENCED" for row in predictions))
 
     def test_pilot_locators_against_analyzer_subset(self):
-        from gki_surface.analysis import Analyzer
-        from gki_surface.source import parse_file
-
         selected = ["fs/signalfd.c", "fs/proc/version.c", "drivers/char/random.c",
                     "drivers/char/mem.c"]
-        index = {"source_root": str(GKI_ROOT), "source_digest": "reviewed-pilot-subset",
-                 "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [],
-                 "includes": [], "files": [], "diagnostics": [], "limitations": []}
-        for relative in selected:
-            data = (GKI_ROOT / relative).read_bytes()
-            parsed = parse_file(relative, data)
-            for key in ("objects", "functions", "calls", "roots", "assignments", "diagnostics"):
-                index[key].extend(parsed[key])
-            index["files"].append({"path": relative, "sha256": hashlib.sha256(data).hexdigest(),
-                                   "status": "PARSED"})
-        build = {"source_root": str(GKI_ROOT), "config": {"values": {
-            "CONFIG_SIGNALFD": "y", "CONFIG_PROC_FS": "y"},
-            "kind": "fragment", "sha256": "unverified-pilot-fragment"},
-            "commands": [], "build_status": "BUILD_NOT_VERIFIED"}
-        analysis = Analyzer(index, build).run()
+        analysis = self.analyze_subset(selected, {"CONFIG_SIGNALFD": "y", "CONFIG_PROC_FS": "y"})
         cases = json.loads(Path(__file__).with_name("pilot_cases.json").read_text(encoding="utf-8"))
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "analysis.json"
-            path.write_text(json.dumps(analysis), encoding="utf-8")
-            result = project(path, cases)
-        self.assertEqual({row["id"] for row in result["predictions"] if row["source_presence"] == "PRESENT"},
+        predictions = self.projected(analysis, cases)
+        self.assertEqual({row["id"] for row in predictions if row["source_presence"] == "PRESENT"},
                          {case["id"] for case in cases})
         self.assertTrue(all(row["handler_link"] == "SOURCE_EVIDENCED"
-                            for row in result["predictions"]))
-        paths = {row["id"]: row["source_path_status"] for row in result["predictions"]}
+                            for row in predictions))
+        paths = {row["id"]: row["source_path_status"] for row in predictions}
         self.assertEqual(paths["PILOT-ANONFD-001"], "CREATION_PATH_FOUND")
         self.assertEqual(paths["PILOT-PROCFS-001"], "REGISTRATION_PATH_FOUND")
         # The current graph cannot connect devlist[minor] through the local
         # alias in memory_open. Preserve the gap without asserting it forever.
         self.assertIn(paths["PILOT-CHAR-001"], {"UNKNOWN", "REGISTRATION_PATH_FOUND"})
+
+    def test_proc_and_sysfs_development_locators(self):
+        analysis = self.analyze_subset(["fs/proc/cmdline.c", "drivers/base/core.c"],
+                                       {"CONFIG_PROC_FS": "y", "CONFIG_SYSFS": "y"})
+        cases = json.loads(Path(__file__).with_name("development_cases.json").read_text(encoding="utf-8"))
+        cases = [case for case in cases if case["id"] in {
+            "DEV-PROCFS-CMDLINE-001", "DEV-SYSFS-UEVENT-001"}]
+        predictions = {row["id"]: row for row in self.projected(analysis, cases)}
+        self.assertTrue(all(row["source_presence"] == "PRESENT" for row in predictions.values()))
+        self.assertTrue(all(row["handler_link"] == "SOURCE_EVIDENCED" for row in predictions.values()))
+        self.assertEqual(predictions["DEV-PROCFS-CMDLINE-001"]["source_path_status"],
+                         "REGISTRATION_PATH_FOUND")
 
 
 if __name__ == "__main__":

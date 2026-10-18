@@ -221,5 +221,64 @@
       {"path": "fs/inode.c", "line": 2368, "claim": "init_special_inode assigns def_blk_fops to a block inode"}
     ],
     "limitations": ["this is the common VFS file-operations layer, not a recovered block_device_operations dispatch", "the existence of a usable block device and runtime inode creation were not observed"]
+  },
+  {
+    "id": "DEV-PROCFS-CMDLINE-001",
+    "split": "development",
+    "family": "procfs",
+    "abi": "abi_neutral",
+    "endpoint": "procfs entry named cmdline",
+    "operation": "show",
+    "object": "proc_create_single(cmdline) modeled seq operations",
+    "handler": "cmdline_proc_show",
+    "analysis_locator": {"path": "fs/proc/cmdline.c", "operation": "show", "handler": "cmdline_proc_show"},
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_PROC_FS"],
+    "runtime_conditions": ["proc_cmdline_init executes", "proc_create_single succeeds", "procfs is mounted"],
+    "evidence": [
+      {"path": "fs/proc/Kconfig", "line": 2, "claim": "PROC_FS is a Kconfig option"},
+      {"path": "fs/Makefile", "line": 58, "claim": "CONFIG_PROC_FS selects the proc directory"},
+      {"path": "fs/proc/Makefile", "line": 15, "claim": "cmdline.o is included in proc-y"},
+      {"path": "fs/proc/cmdline.c", "line": 7, "claim": "cmdline_proc_show is defined"},
+      {"path": "fs/proc/cmdline.c", "line": 16, "claim": "proc_create_single names cmdline and passes cmdline_proc_show"},
+      {"path": "fs/proc/cmdline.c", "line": 19, "claim": "proc_cmdline_init is an fs_initcall"}
+    ],
+    "limitations": ["the final build and runtime proc entry were not observed", "the generated seq_operations object is a source-analysis model, not a declared C object"]
+  },
+  {
+    "id": "DEV-SYSFS-UEVENT-001",
+    "split": "development",
+    "family": "sysfs",
+    "abi": "abi_neutral",
+    "endpoint": "device uevent sysfs attribute",
+    "operation": "show",
+    "object": "dev_attr_uevent",
+    "handler": "uevent_show",
+    "analysis_locator": {"path": "drivers/base/core.c", "object": "dev_attr_uevent", "operation": "show", "handler": "uevent_show"},
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_SYSFS=y for a real sysfs file rather than the no-op create stub"],
+    "runtime_conditions": ["device_add executes for a valid device", "kobject_add and device_create_file succeed", "sysfs is mounted"],
+    "evidence": [
+      {"path": "drivers/base/Makefile", "line": 4, "claim": "core.o is in the base driver object list"},
+      {"path": "drivers/base/core.c", "line": 2639, "claim": "uevent_show is defined"},
+      {"path": "drivers/base/core.c", "line": 2699, "claim": "DEVICE_ATTR_RW generates the uevent device attribute callbacks"},
+      {"path": "drivers/base/core.c", "line": 3044, "claim": "device_create_file is defined"},
+      {"path": "drivers/base/core.c", "line": 3056, "claim": "device_create_file delegates to sysfs_create_file"},
+      {"path": "drivers/base/core.c", "line": 3579, "claim": "device_add is defined"},
+      {"path": "drivers/base/core.c", "line": 3642, "claim": "device_add passes dev_attr_uevent to device_create_file"},
+      {"path": "include/linux/sysfs.h", "line": 298, "claim": "real sysfs APIs are under CONFIG_SYSFS"},
+      {"path": "include/linux/sysfs.h", "line": 400, "claim": "the alternate branch is used without CONFIG_SYSFS"},
+      {"path": "include/linux/sysfs.h", "line": 435, "claim": "the alternate sysfs_create_file_ns is a static inline stub"},
+      {"path": "include/linux/sysfs.h", "line": 439, "claim": "the no-SYSFS stub returns zero without creating an entry"}
+    ],
+    "limitations": ["the selected build configuration and actual device/sysfs creation were not observed", "DEVICE_ATTR_RW expansion is not directly written as a struct initializer"]
   }
 ]

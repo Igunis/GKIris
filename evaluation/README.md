@@ -32,7 +32,8 @@
 - `source_snapshot.json`: 이번 수작업 검토의 소스 HEAD와 검토 파일 SHA-256.
 - `pilot_cases.json`: procfs, 익명 FD, 문자 장치의 첫 개발용 사례 3건. 빌드·실기기 결과는 아직 확인하지 않음.
 - `development_cases.json`: 소스에서 독립적으로 검토한 Binder ioctl, eventfd, 블록 VFS,
-  소켓, sysctl, Netlink 및 ARM64 native/AArch32 compat 시스템 콜 8건. 최종 보류 표본은 아님.
+  소켓, procfs, sysfs, sysctl, Netlink 및 ARM64 native/AArch32 compat 시스템 콜
+  10건. 계획한 9개 계열 모두 최소 1건씩 있지만 최종 보류 표본은 아님.
 - `validate_cases.py`: 소스 파일 해시, 사례 필수 필드, 근거 파일·줄 번호를 확인. 근거의 **의미**가 옳다는 증명은 아님.
 - `project_analysis.py`: 대용량 분석 JSON을 스트리밍하며 `analysis_locator`와 정확히 일치하는 항목을 사례별 예측으로 바꿈.
 - `compare.py`: 미확인·판단 보류를 따로 집계하고, 사례 표본의 판정 정확도와 판단 가능 비율을 분리함.
@@ -46,7 +47,7 @@ python3 evaluation/validate_cases.py --source ../environ/android-kernel-gki/comm
 ```
 
 다음 작업은 위 절차대로 계열별 정상·제외·조건부 사례를 더 채우고, 별도 보류
-표본을 고정하는 것이다. 현재 8건은 개발 과정에서 확인할 수 있는 표본이며
+표본을 고정하는 것이다. 현재 10건은 개발 과정에서 확인할 수 있는 표본이며
 최종 정확도 추정에는 사용하지 않는다.
 
 ```sh

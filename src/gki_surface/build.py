@@ -36,6 +36,11 @@ def load_commands(path: Path, root: Path) -> tuple[list[dict], list[dict]]:
         raise ValueError("Compilation database must be an array")
     for i, entry in enumerate(raw):
         try:
+            if not isinstance(entry, dict):
+                raise ValueError("Compile command entry must be an object")
+            for field in ("directory", "file"):
+                if not isinstance(entry[field], str):
+                    raise ValueError(f"Compile command {field} must be a string")
             directory = Path(entry["directory"])
             if not directory.is_absolute():
                 directory = path.parent / directory

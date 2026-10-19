@@ -110,6 +110,7 @@ def parse_file(path: str, data: bytes) -> dict:
     result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
               "diagnostics": [], "syscalls": [], "includes": []}
     function_ranges = []
+    modeled_attr_ro = set()
     all_nodes = list(nodes(root))
     for node in all_nodes:
         if node.type != "function_definition":
@@ -254,6 +255,20 @@ def parse_file(path: str, data: bytes) -> dict:
                            "references": references(text(value, data)), "owner": fn["id"] if fn else None,
                            "static": bool(re.search(r"\bstatic\b", text(node, data).split("=", 1)[0])),
                            "origin": "tree_sitter"}
+                    # Model only a scalar kobj_attribute's direct Linux __ATTR_RO initializer.
+                    declaration = item.child_by_field_name("declarator")
+                    attr_ro = re.fullmatch(r"__ATTR_RO\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", text(value, data))
+                    if (struct == "kobj_attribute" and declaration.type == "identifier"
+                            and value.type == "call_expression" and not value.has_error and attr_ro
+                            and not directive_lines[node.start_point.row]):
+                        handler = attr_ro[1] + "_show"
+                        fields.append({"field": "show", "value": handler,
+                                       "line": value.start_point.row + 1,
+                                       "guard": node_guard(value, data, guards)})
+                        obj["references"] = sorted(set(obj["references"]) | {handler})
+                        obj["macro"] = "__ATTR_RO"
+                        # Diagnostics below use decoded character offsets, not TS byte offsets.
+                        modeled_attr_ro.add(len(data[:value.start_byte].decode("utf-8", errors="replace")))
                     result["objects"].append(obj)
         elif node.type == "call_expression":
             callee = text(node.child_by_field_name("function"), data)
@@ -364,7 +379,7 @@ def parse_file(path: str, data: bytes) -> dict:
                 "origin": "modeled_macro", "macro": macro})
     known_macros = {m[1] for m in macros.finditer(decoded)}
     for match in re.finditer(r"\b((?:\w+_ATTR\w*|DEFINE_\w*(?:FOPS|ATTRIBUTE)))\s*\(", decoded):
-        if match[1] not in known_macros:
+        if match[1] not in known_macros and match.start() not in modeled_attr_ro:
             line = decoded.count("\n", 0, match.start()) + 1
             if not directive_lines[line - 1]:
                 result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_INTERFACE_MACRO", "macro": match[1]})

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .analysis import Analyzer
+from .ast_run import read_ast_build
 from .build import extract_ast, import_build
 from .config import Config
 from .model import read_json, write_json
@@ -35,6 +36,8 @@ def main(argv=None):
     ast.add_argument("--file", action="append")
     ast.add_argument("--compiler")
     ast.add_argument("--timeout", type=int, default=180)
+    ast.add_argument("--evidence", type=Path, action="append", default=[],
+                     help="Reference an existing local evidence file in run-record.json")
     analyze = sub.add_parser("analyze")
     analyze.add_argument("--index", type=Path, required=True)
     analyze.add_argument("--build", type=Path, required=True)
@@ -62,9 +65,11 @@ def main(argv=None):
             write_json(args.output, result)
             print(f"Imported {len(result['commands'])} translation units; {result['build_status']}")
         elif args.command == "ast":
-            result = extract_ast(read_json(args.build, "build"), args.output_dir, args.file, args.compiler, args.timeout,
-                                 lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True))
-            write_json(args.output_dir / "manifest.json", result)
+            build_data, build_input = read_ast_build(args.build, output=args.output_dir,
+                                                    timeout=args.timeout, evidence=args.evidence)
+            result = extract_ast(build_data, args.output_dir, args.file, args.compiler, args.timeout,
+                                 lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True),
+                                 build_input=build_input, evidence=args.evidence)
             if any(e["status"] != "OK" for e in result["entries"]):
                 return 2
         elif args.command == "analyze":

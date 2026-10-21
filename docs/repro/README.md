@@ -318,6 +318,11 @@ tools/bazel --output_root="$KLEAF_OUTPUT_ROOT" cquery \
 
 실행 위치와 관계없이 분석기·소스·Clang 경로를 전달한다. 기존 다른 커널의 Clang에 의존하지 않는다.
 
+AST 실행은 공용 manifest와 별도로 버전 2의 `run-input.json`, `run-events.jsonl`,
+작은 `run-record.json`을 자동 생성한다. 입력은 한 번 저장하고 진행은 추가 기록한다. 기록 시점,
+중단 시 기록 파일과 manifest의 해시 대조, 기존 출력 재사용의 한계는 [실행 기록 안내](ast-run-record.md)를 따른다.
+이 기능은 manifest 결합이나 자동 재개 기능이 아니다.
+
 ```sh
 "$ANALYZER_ROOT/.venv/bin/python" -m unittest discover \
   -s "$ANALYZER_ROOT/tests" -v

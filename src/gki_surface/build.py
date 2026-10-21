@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from .config import Config
-from .model import SCHEMA, digest, identity, write_json
+from .model import SCHEMA, digest, identity
 
 
 def run_read(argv: list[str], cwd: Path, timeout=60) -> str | None:
@@ -113,54 +113,96 @@ def ast_command(entry: dict, compiler: str | None = None) -> list[str]:
 
 
 def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler: str | None = None,
-                timeout: int = 180, progress=None) -> dict:
+                timeout: int = 180, progress=None, *, build_input=None, evidence=None) -> dict:
+    from .ast_run import AstRunRecord, RecordingError
     from .semantic import summarize_ast
     out.mkdir(parents=True, exist_ok=True)
-    selected = [e for e in build["commands"] if not files or e["file"] in files]
+    selected = [(number, entry) for number, entry in enumerate(build["commands"])
+                if not files or entry["file"] in files]
+    run = AstRunRecord(build, out, selected, timeout, build_input, evidence)
     if not selected:
-        raise ValueError("No matching compilation commands; AST extraction did not run")
+        error = ValueError("No matching compilation commands; AST extraction did not run")
+        run.finish("PREPARATION_FAILED", error)
+        raise error
     if files:
-        missing = sorted(set(files) - {e["file"] for e in selected})
+        missing = sorted(set(files) - {entry["file"] for _, entry in selected})
         if missing:
-            raise ValueError("Files absent from compilation database: " + ", ".join(missing))
+            error = ValueError("Files absent from compilation database: " + ", ".join(missing))
+            run.finish("PREPARATION_FAILED", error)
+            raise error
     manifest = {"schema": SCHEMA, "kind": "ast", "config_sha256": build["config"]["sha256"],
                 "source_root": build["source_root"], "entries": [], "facts": [], "functions": []}
-    for number, entry in enumerate(selected, 1):
-        record = {"id": entry["id"], "file": entry["file"], "source_sha256": entry["source_sha256"],
-                  "module": entry["module"]}
-        target = out / (entry["id"] + ".ast.json")
-        stderr = out / (entry["id"] + ".stderr.txt")
-        try:
-            command = ast_command(entry, compiler)
-            record["command"] = command
-            with target.open("w", encoding="utf-8") as stdout, stderr.open("w", encoding="utf-8") as errors:
-                process = subprocess.Popen(command, cwd=entry["directory"], stdout=stdout, stderr=errors, start_new_session=True)
-                try:
-                    code = process.wait(timeout=timeout)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-                    raise
-            record["returncode"], record["stderr"] = code, str(stderr)
-            record["status"] = "OK" if code == 0 else "COMPILER_ERROR"
-            if code == 0:
-                facts, functions = summarize_ast(target, Path(build["source_root"]), entry["file"])
-                for item in facts + functions:
-                    item["translation_unit"] = entry["file"]
-                    item["command_id"] = entry["id"]
-                hashes = {}
-                for item in facts + functions:
-                    if item["path"] not in hashes:
-                        hashes[item["path"]] = digest(Path(build["source_root"]) / item["path"])
-                    item["source_sha256"] = hashes[item["path"]]
-                manifest["facts"].extend(facts)
-                manifest["functions"].extend(functions)
-                # The compact summary is the durable artifact; avoid multi-GB AST accumulation.
-                target.unlink()
-        except (ValueError, OSError, subprocess.TimeoutExpired) as error:
-            record["status"], record["error"] = "AST_ERROR", str(error)
-        manifest["entries"].append(record)
-        if progress:
-            progress(number, len(selected), record)
-        write_json(out / "manifest.json", manifest)
+    try:
+        for position, (number, entry) in enumerate(selected):
+            execution = run.prepare(position, entry, number)
+            record = {"id": entry["id"], "file": entry["file"], "source_sha256": entry["source_sha256"],
+                      "module": entry["module"]}
+            target = out / (entry["id"] + ".ast.json")
+            stderr = out / (entry["id"] + ".stderr.txt")
+            failure = None
+            try:
+                command = ast_command(entry, compiler)
+                record["command"] = command
+                run.prepared(execution, command)
+                with target.open("w", encoding="utf-8") as stdout, stderr.open("w", encoding="utf-8") as errors:
+                    run.starting(execution, stderr)
+                    process = subprocess.Popen(command, cwd=execution["directory"], stdout=stdout,
+                                               stderr=errors, start_new_session=True)
+                    reaped = False
+                    try:
+                        run.running(execution, getattr(process, "pid", None))
+                        try:
+                            code = process.wait(timeout=timeout)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            code = process.wait()
+                            reaped = True
+                            run.exited(execution, code, timed_out=True)
+                            raise
+                        reaped = True
+                        record["returncode"], record["stderr"] = code, str(stderr)
+                        record["status"] = "OK" if code == 0 else "COMPILER_ERROR"
+                        run.exited(execution, code)
+                    except BaseException as error:
+                        # The child owns a separate session. Reap our direct child
+                        # on every abort, including record failures and Ctrl+C.
+                        if not reaped:
+                            try:
+                                try:
+                                    process.kill()
+                                except ProcessLookupError:
+                                    pass
+                                finally:
+                                    process.wait()
+                            except OSError as cleanup_error:
+                                raise error from cleanup_error
+                        raise
+                if code == 0:
+                    facts, functions = summarize_ast(target, Path(build["source_root"]), entry["file"])
+                    for item in facts + functions:
+                        item["translation_unit"] = entry["file"]
+                        item["command_id"] = entry["id"]
+                    hashes = {}
+                    for item in facts + functions:
+                        if item["path"] not in hashes:
+                            hashes[item["path"]] = digest(Path(build["source_root"]) / item["path"])
+                        item["source_sha256"] = hashes[item["path"]]
+                    manifest["facts"].extend(facts)
+                    manifest["functions"].extend(functions)
+                    # The compact summary is the durable artifact; avoid multi-GB AST accumulation.
+                    target.unlink()
+            except RecordingError:
+                raise
+            except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+                record["status"], record["error"] = "AST_ERROR", str(error)
+                failure = error
+            run.completed(execution, record, failure)
+            manifest["entries"].append(record)
+            if progress:
+                progress(position + 1, len(selected), record)
+            run.checkpoint(manifest)
+    except KeyboardInterrupt as error:
+        run.finish("INTERRUPTED", error)
+        raise
+    run.finish("FINISHED")
     return manifest

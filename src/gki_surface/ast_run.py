@@ -61,8 +61,8 @@ class AstRunRecord:
         self.stage = "PREPARATION"
         self.current = None
         self.failed_event = None
-        self._hash = hashlib.sha256()
-        self._bytes = self._seq = 0
+        # Publish hash/length/sequence together, never as three partial updates.
+        self._cursor = (hashlib.sha256(), 0, 0)
         if build_input is None:
             hasher = hashlib.sha256()
             for chunk in ENCODER.iterencode(build):
@@ -122,7 +122,8 @@ class AstRunRecord:
         return hasher.hexdigest()
 
     def journal(self):
-        return {"seq": self._seq, "bytes": self._bytes, "sha256": self._hash.hexdigest()}
+        hasher, size, seq = self._cursor
+        return {"seq": seq, "bytes": size, "sha256": hasher.hexdigest()}
 
     def save(self):
         self.data["journal"] = self.journal()
@@ -149,10 +150,11 @@ class AstRunRecord:
         raise RecordingError(message) from error
 
     def emit(self, event, **fields):
-        row = {"seq": self._seq + 1, "run_id": self.header["run_id"],
+        hasher, size, seq = self._cursor
+        row = {"seq": seq + 1, "run_id": self.header["run_id"],
                "event": event, "observed_at": timestamp(), **fields}
         self.failed_event = row
-        candidate = self._hash.copy()
+        candidate = hasher.copy()
         try:
             raw = ENCODER.encode(row).encode("utf-8") + b"\n"
             with self.events_path.open("ab", buffering=0) as stream:
@@ -160,9 +162,7 @@ class AstRunRecord:
                 stream.flush()
         except (OSError, KeyboardInterrupt) as error:
             self.recording_failed(error, "append/flush event", self.events_path)
-        self._hash = candidate
-        self._bytes += written
-        self._seq += 1
+        self._cursor = (candidate, size + written, seq + 1)
         self.failed_event = None
 
     def observe(self, path):
@@ -251,8 +251,40 @@ class AstRunRecord:
         except OSError as error:
             self.recording_failed(error, "save manifest checkpoint", self.out / "manifest.json")
 
+    def synchronize_interrupted(self):
+        """Reconcile a quiescent journal once on Ctrl+C, not on every event."""
+        from .ast_recovery import recover_run
+        try:
+            progress = recover_run(self.out)
+            if progress["state"] != "INCOMPLETE" or progress["end_state"] is not None:
+                raise ValueError("Interrupted reconciliation requires an unfinished, valid run")
+            hasher = hashlib.sha256()
+            remaining = progress["valid_bytes"]
+            with self.events_path.open("rb") as stream:
+                while remaining:
+                    block = stream.read(min(1024 * 1024, remaining))
+                    if not block:
+                        raise OSError("Journal shortened during interruption recovery")
+                    hasher.update(block)
+                    remaining -= len(block)
+            if hasher.hexdigest() != progress["journal"]["sha256"]:
+                raise ValueError("Journal changed during interruption recovery")
+            self._cursor = (hasher, progress["valid_bytes"], progress["last_seq"])
+            self.data["counts"] = dict(progress["counts"])
+            self.data["manifest"] = dict(progress["manifest"])
+            self.data.pop("pending_manifest", None)
+            if "pending_manifest" in progress:
+                self.data["pending_manifest"] = dict(progress["pending_manifest"])
+            if progress["tail_bytes"]:
+                raise OSError("Incomplete event tail; refusing to append RUN_END")
+            self.failed_event = None
+        except (OSError, ValueError) as error:
+            self.recording_failed(error, "reconcile interrupted journal", self.events_path)
+
     def finish(self, state, error=None):
         self.stage = "FINALIZATION"
+        if state == "INTERRUPTED":
+            self.synchronize_interrupted()
         self.emit("RUN_END", state=state)
         self.data.update(state=state, finished_at=timestamp())
         if error is not None:

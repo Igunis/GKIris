@@ -19,6 +19,29 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def command_update(item, row):
+    """Validate a persisted or attempted command event by the same rules."""
+    require(type(row.get("selection_index")) is int and type(row.get("build_command_index")) is int and
+            row.get("selection_index") == item["selection_index"] and
+            row.get("command_id") == item["id"] and row.get("build_command_index") == item["build_command_index"],
+            "Invalid command reference")
+    phase, delta = row.get("phase"), row.get("delta")
+    require(phase in TRANSITIONS.get(item["phase"], set()), "Invalid command phase transition")
+    require(isinstance(delta, dict) and not set(delta).intersection(
+        {"id", "file", "arguments", "directory", "requested_directory", "selection_index", "build_command_index", "phase"}),
+        "Invalid command delta/reference")
+    result = dict(item, **delta, phase=phase)
+    if phase == "PROCESS_EXITED":
+        require(type(result.get("process_returncode")) is int, "Missing observed return code")
+    if phase == "FINISHED":
+        status = result.get("status")
+        require(status in {"OK", "COMPILER_ERROR", "AST_ERROR"}, "Invalid AST status")
+        if status in {"OK", "COMPILER_ERROR"}:
+            require("process_returncode" in result and
+                    (result["process_returncode"] == 0) == (status == "OK"), "Status/exit code mismatch")
+    return result
+
+
 def recover_run(out: Path, on_command=None, on_observation=None):
     """Validate stored bytes and replay one command at a time, without resuming.
 
@@ -42,6 +65,8 @@ def _recover_run(out, on_command, on_observation):
             "Missing required summary fields")
     run_id = summary["run_id"]
     if summary["state"] == "INITIALIZING" or (summary["state"] == "RECORDING_FAILED" and not summary["initialized"]):
+        require("active_command" not in summary and "unacknowledged_event" not in summary,
+                "Command/event reference before initialization")
         return {"state": summary["state"], "summary": summary, "manifest": summary["manifest"],
                 "counts": {}, "completed_count": 0, "last_seq": 0, "valid_bytes": 0, "tail_bytes": 0}
     input_path = out / "run-input.json"
@@ -54,11 +79,31 @@ def _recover_run(out, on_command, on_observation):
     require({"run_id", "started_at", "build_input", "cli_directory", "timeout_seconds",
              "source_root", "config_sha256", "command_count"} <= header.keys(), "Missing required input fields")
     require(header["run_id"] == run_id, "Input run ID mismatch")
+    references = []
+    active = summary.get("active_command")
+    extra = summary.get("unacknowledged_event")
+    for key in ("active_command", "unacknowledged_event"):
+        if key not in summary:
+            continue
+        reference = summary[key]
+        require(summary["state"] == "RECORDING_FAILED" and isinstance(reference, dict),
+                "Invalid failure reference")
+        if key == "unacknowledged_event" and reference.get("event") != "COMMAND":
+            require(not {"selection_index", "build_command_index", "command_id"}.intersection(reference),
+                    "Command reference on non-command event")
+            continue
+        require(type(reference.get("selection_index")) is int and
+                0 <= reference["selection_index"] < header["command_count"] and
+                type(reference.get("build_command_index")) is int and reference["build_command_index"] >= 0,
+                "Failure command index out of range")
+        references.append({"kind": key, "value": reference, "expected": None})
     expected = summary["journal"]
     hasher = hashlib.sha256()
     size = seq = completed = tail = 0
     acknowledged = expected["bytes"] == 0 and expected["seq"] == 0 and expected["sha256"] == hasher.hexdigest()
     acknowledged_counts = {} if acknowledged else None
+    acknowledged_current = None
+    acknowledged_manifest_count = 0
     current = None
     counts = {}
     manifest = {"path": str(out / "manifest.json"), "state": "NOT_WRITTEN_BY_THIS_RUN", "entry_count": 0}
@@ -70,7 +115,7 @@ def _recover_run(out, on_command, on_observation):
     tail_raw = b""
 
     def deliver(item):
-        failed = summary.get("active_command")
+        failed = active
         if failed is not None and failed.get("selection_index") == item["selection_index"]:
             require(summary["state"] == "RECORDING_FAILED" and
                     all(failed.get(key) == item[key] for key in ("id", "selection_index", "build_command_index", "directory", "file")),
@@ -83,11 +128,22 @@ def _recover_run(out, on_command, on_observation):
         nonlocal command_count, previous_index
         require(isinstance(row, dict) and {"selection_index", "build_command_index", "id", "file", "arguments",
                 "requested_directory", "directory"} <= row.keys(), "Missing required command fields")
-        require(row["selection_index"] == command_count and row["build_command_index"] > previous_index,
+        require(type(row["selection_index"]) is int and type(row["build_command_index"]) is int and
+                row["selection_index"] == command_count and row["build_command_index"] > previous_index,
                 "Input command order/index mismatch")
         require(isinstance(row["arguments"], list) and all(isinstance(a, str) for a in row["arguments"]),
                 "Invalid input arguments")
         require(Path(row["directory"]).is_absolute(), "Input directory must be absolute")
+        for reference in references:
+            value = reference["value"]
+            if value["selection_index"] == row["selection_index"]:
+                id_key = "id" if reference["kind"] == "active_command" else "command_id"
+                require(value.get(id_key) == row["id"] and value["build_command_index"] == row["build_command_index"],
+                        "Failure command ID/index mismatch")
+                if reference["kind"] == "active_command":
+                    require(value.get("file") == row["file"] and value.get("directory") == row["directory"],
+                            "Failure command metadata mismatch")
+                reference["expected"] = dict(row, phase="PENDING")
         previous_index = row["build_command_index"]
         command_count += 1
         return dict(row, phase="PENDING")
@@ -103,11 +159,13 @@ def _recover_run(out, on_command, on_observation):
                 row = json.loads(raw)
             except (ValueError, UnicodeError) as error:
                 raise ValueError("Corrupt event JSON") from error
-            require(isinstance(row, dict) and row.get("seq") == seq + 1, "Invalid event sequence")
+            require(isinstance(row, dict) and type(row.get("seq")) is int and row.get("seq") == seq + 1, "Invalid event sequence")
             require(row.get("run_id") == run_id, "Event run ID mismatch")
             require(isinstance(row.get("observed_at"), str), "Missing event timestamp")
             require(ended is None, "Event after RUN_END")
             event = row.get("event")
+            require(event == "COMMAND" or not {"selection_index", "build_command_index", "command_id"}.intersection(row),
+                    "Command reference on non-command event")
             if seq == 0:
                 require(event == "RUN_START" and row.get("input_sha256") == summary["input"]["sha256"],
                         "Invalid RUN_START/input hash")
@@ -123,23 +181,10 @@ def _recover_run(out, on_command, on_observation):
                         current = static_command(next(commands))
                     except StopIteration as error:
                         raise ValueError("Unexpected command reference") from error
-                require(row.get("command_id") == current["id"] and row.get("build_command_index") == current["build_command_index"],
-                        "Invalid command reference")
-                phase = row.get("phase")
-                require(phase in TRANSITIONS.get(current["phase"], set()), "Invalid command phase transition")
-                delta = row.get("delta")
-                require(isinstance(delta, dict) and not set(delta).intersection(
-                    {"id", "file", "arguments", "directory", "requested_directory", "selection_index", "build_command_index", "phase"}),
-                    "Invalid command delta/reference")
-                current.update(delta, phase=phase)
-                if phase == "PROCESS_EXITED":
-                    require(isinstance(current.get("process_returncode"), int), "Missing observed return code")
+                current = command_update(current, row)
+                phase = current["phase"]
                 if phase == "FINISHED":
-                    status = current.get("status")
-                    require(status in {"OK", "COMPILER_ERROR", "AST_ERROR"}, "Invalid AST status")
-                    if status in {"OK", "COMPILER_ERROR"}:
-                        require("process_returncode" in current and
-                                (current["process_returncode"] == 0) == (status == "OK"), "Status/exit code mismatch")
+                    status = current["status"]
                     counts[status] = counts.get(status, 0) + 1
                     completed += 1
             elif event == "INPUT_OBSERVED":
@@ -174,11 +219,14 @@ def _recover_run(out, on_command, on_observation):
             if size == expected["bytes"]:
                 acknowledged = expected["seq"] == seq and expected["sha256"] == hasher.hexdigest()
                 acknowledged_counts = dict(counts)
+                acknowledged_current = dict(current) if current is not None else None
+                acknowledged_manifest_count = manifest["entry_count"]
         if current is not None:
             deliver(current)
         for row in commands:
             deliver(static_command(row))
     require(command_count == header["command_count"], "Input command count mismatch")
+    require(all(reference["expected"] is not None for reference in references), "Unmatched failure command reference")
     require(acknowledged, "Summary journal prefix hash/length/sequence mismatch")
     terminal = summary["state"] in {"FINISHED", "INTERRUPTED", "PREPARATION_FAILED"}
     if terminal:
@@ -188,16 +236,32 @@ def _recover_run(out, on_command, on_observation):
         require(summary["manifest"] == manifest, "Terminal manifest mismatch")
     elif summary["state"] == "RECORDING_FAILED":
         require(summary["counts"] == acknowledged_counts, "Failure counts/prefix mismatch")
-        extra = summary.get("unacknowledged_event")
-        if extra:
-            require(extra["run_id"] == run_id and extra["seq"] == expected["seq"] + 1,
+        attempted = acknowledged_current
+        if extra is not None:
+            require(extra["run_id"] == run_id and type(extra["seq"]) is int and extra["seq"] == expected["seq"] + 1,
                     "Invalid unacknowledged event reference")
+            require(extra.get("event") in {"RUN_START", "INPUT_OBSERVED", "COMMAND", "MANIFEST_PENDING", "MANIFEST_COMMITTED", "RUN_END"}
+                    and isinstance(extra.get("observed_at"), str), "Invalid unacknowledged event")
+            if extra["event"] == "COMMAND":
+                expected_command = next(reference["expected"] for reference in references
+                                        if reference["kind"] == "unacknowledged_event")
+                if attempted is None or attempted["selection_index"] != expected_command["selection_index"]:
+                    require((attempted is None and expected_command["selection_index"] == 0) or
+                            (attempted is not None and attempted["phase"] == "FINISHED" and
+                             expected_command["selection_index"] == attempted["selection_index"] + 1 and
+                             acknowledged_manifest_count == sum(acknowledged_counts.values())),
+                            "Unacknowledged command is not the next expected command")
+                    attempted = expected_command
+                attempted = command_update(attempted, extra)
             encoded = json.dumps(extra, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
             if seq > expected["seq"]:
                 require(last_row == extra and not tail, "Unacknowledged event content mismatch")
             elif tail:
                 require(encoded.startswith(tail_raw), "Partial write bytes mismatch")
         require(seq <= expected["seq"] + (1 if extra else 0), "Unexpected events beyond failure checkpoint")
+        if active is not None:
+            require(attempted is not None and all(key in attempted and attempted[key] == value for key, value in active.items()),
+                    "Active command does not match acknowledged/attempted observations")
     else:
         require(summary["state"] == "RUNNING", "Unknown summary state")
     manifest_state = "NOT_WRITTEN_BY_THIS_RUN"
@@ -224,4 +288,6 @@ def _recover_run(out, on_command, on_observation):
               "completed_count": completed, "last_seq": seq, "valid_bytes": size, "tail_bytes": tail}
     if pending is not None:
         result["pending_manifest"] = pending
+    result["journal"] = {"seq": seq, "bytes": size, "sha256": hasher.hexdigest()}
+    result["end_state"] = ended
     return result

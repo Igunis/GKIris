@@ -328,6 +328,134 @@ class RunV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "required command"):
             self.recover()
 
+    def test_interrupt_after_finished_event_before_counts_update(self):
+        from gki_surface.ast_run import AstRunRecord
+        original = AstRunRecord.emit
+        def emit(run, event, **fields):
+            original(run, event, **fields)
+            if event == "COMMAND" and fields.get("phase") == "FINISHED":
+                raise KeyboardInterrupt()
+        with patch.object(AstRunRecord, "emit", emit), self.assertRaises(KeyboardInterrupt):
+            self.execute()
+        recovered = self.recover()
+        self.assertEqual(recovered["state"], "INTERRUPTED")
+        self.assertEqual(recovered["counts"], {"OK": 1})
+        self.assertEqual(recovered["manifest"]["entry_count"], 0)
+        self.assertEqual(sum(row.get("phase") == "RUNNING" for row in self.events()), 1)
+
+    def test_interrupt_after_manifest_replace_before_committed_event(self):
+        from gki_surface.ast_run import AstRunRecord
+        original = AstRunRecord.emit
+        def emit(run, event, **fields):
+            if event == "MANIFEST_COMMITTED":
+                raise KeyboardInterrupt()
+            return original(run, event, **fields)
+        with patch.object(AstRunRecord, "emit", emit), self.assertRaises(KeyboardInterrupt):
+            self.execute()
+        recovered = self.recover()
+        self.assertEqual(recovered["state"], "INTERRUPTED")
+        self.assertEqual(recovered["counts"], {"OK": 1})
+        self.assertEqual(recovered["manifest_state"], "PENDING_MATCH")
+        self.assertEqual(recovered["manifest"]["entry_count"], 0)
+        self.assertEqual(recovered["pending_manifest"]["entry_count"], 1)
+
+    def test_failure_summary_references_must_match_one_expected_command(self):
+        from gki_surface.ast_run import AstRunRecord
+        original_emit = AstRunRecord.emit
+        def emit(run, event, **fields):
+            if event == "COMMAND" and fields.get("phase") == "RUNNING":
+                with patch("gki_surface.ast_run.write_bytes", side_effect=OSError("storage fault")):
+                    return original_emit(run, event, **fields)
+            return original_emit(run, event, **fields)
+        with patch.object(AstRunRecord, "emit", emit), self.assertRaises(OSError):
+            self.execute()
+        path = self.out / "run-record.json"
+        valid = json.loads(path.read_bytes())
+        self.assertEqual(self.recover()["state"], "RECORDING_FAILED")
+        cases = [("selection_index", 99), ("selection_index", -1), ("selection_index", 1), ("selection_index", False),
+                 ("build_command_index", 99), ("build_command_index", 1)]
+        for reference in ("active_command", "unacknowledged_event"):
+            key = "id" if reference == "active_command" else "command_id"
+            for field, value in cases + [(key, "missing"), (key, self.build["commands"][1]["id"])]:
+                with self.subTest(reference=reference, field=field, value=value):
+                    damaged = json.loads(json.dumps(valid))
+                    damaged[reference][field] = value
+                    path.write_text(json.dumps(damaged))
+                    with self.assertRaises(ValueError):
+                        self.recover()
+        path.write_text(json.dumps(valid))
+        self.assertEqual(self.recover()["state"], "RECORDING_FAILED")
+
+    def test_interrupt_at_cursor_publication_preserves_complete_event(self):
+        from gki_surface.ast_run import AstRunRecord
+        original_setattr = AstRunRecord.__setattr__
+        for point in ("before", "after"):
+            with self.subTest(point=point):
+                self.out = self.root / point
+                stopped = False
+                def assign(run, name, value):
+                    nonlocal stopped
+                    at_boundary = (name == "_cursor" and not stopped and run.current is not None
+                                   and run.current["phase"] == "RUNNING")
+                    if at_boundary:
+                        stopped = True
+                        if point == "after":
+                            original_setattr(run, name, value)
+                        raise KeyboardInterrupt()
+                    original_setattr(run, name, value)
+                child = Mock(pid=12, **{"wait.return_value": -9})
+                with patch.object(AstRunRecord, "__setattr__", assign), \
+                        patch("gki_surface.build.subprocess.Popen", return_value=child) as launch:
+                    with self.assertRaises(KeyboardInterrupt):
+                        extract_ast(self.build, self.out)
+                self.assertTrue(stopped)
+                self.assertEqual(launch.call_count, 1)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with()
+                recovered = self.recover()
+                self.assertEqual(recovered["state"], "INTERRUPTED")
+                self.assertEqual(recovered["tail_bytes"], 0)
+                events = self.events()
+                self.assertEqual([row["seq"] for row in events], list(range(1, len(events) + 1)))
+                actual = (self.out / "run-events.jsonl").read_bytes()
+                self.assertEqual(recovered["summary"]["journal"], {
+                    "seq": len(events), "bytes": len(actual), "sha256": hashlib.sha256(actual).hexdigest()})
+
+    def test_valid_failure_on_next_command_is_recoverable(self):
+        from gki_surface.ast_run import AstRunRecord
+        original_emit = AstRunRecord.emit
+        for phase in ("PREPARING", "RUNNING", "FINISHED"):
+            with self.subTest(phase=phase):
+                self.out = self.root / phase
+                def emit(run, event, **fields):
+                    if event == "COMMAND" and fields.get("selection_index") == 1 and fields.get("phase") == phase:
+                        with patch("gki_surface.ast_run.write_bytes", side_effect=OSError("second command storage fault")):
+                            return original_emit(run, event, **fields)
+                    return original_emit(run, event, **fields)
+                with patch.object(AstRunRecord, "emit", emit), self.assertRaises(OSError):
+                    self.execute()
+                commands = []
+                from gki_surface.ast_recovery import recover_run
+                result = recover_run(self.out, on_command=commands.append)
+                self.assertEqual(result["state"], "RECORDING_FAILED")
+                self.assertEqual(result["counts"], {"OK": 1})
+                self.assertEqual(commands[1]["phase"], phase)
+
+    def test_tampered_terminal_counts_and_manifest_are_still_rejected(self):
+        self.execute()
+        path = self.out / "run-record.json"
+        original = json.loads(path.read_bytes())
+        for field in ("counts", "manifest"):
+            with self.subTest(field=field):
+                damaged = json.loads(json.dumps(original))
+                if field == "counts":
+                    damaged[field] = {}
+                else:
+                    damaged[field]["entry_count"] = 0
+                path.write_text(json.dumps(damaged))
+                with self.assertRaisesRegex(ValueError, "Terminal"):
+                    self.recover()
+
 
 if __name__ == "__main__":
     unittest.main()

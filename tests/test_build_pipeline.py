@@ -314,6 +314,49 @@ class AstRecordingFailureTests(unittest.TestCase):
         run = read_record(self.out)
         self.assertEqual(run["state"], "INTERRUPTED")
 
+    def test_interrupt_immediately_after_popen_return_reaps_child(self):
+        interrupted = False
+
+        def interrupt_after_return(frame, event, arg):
+            nonlocal interrupted
+            # The first line after the caller has received the child handle.
+            # Do not raise inside Popen: that is a different ownership boundary.
+            if (event == "line" and frame.f_code is extract_ast.__code__
+                    and frame.f_locals.get("process") is self.process and not interrupted):
+                interrupted = True
+                raise KeyboardInterrupt()
+            return interrupt_after_return
+
+        previous_trace = sys.gettrace()
+        with patch("gki_surface.build.subprocess.Popen", return_value=self.process) as launch:
+            try:
+                sys.settrace(interrupt_after_return)
+                with self.assertRaises(KeyboardInterrupt):
+                    extract_ast(self.build, self.out)
+            finally:
+                sys.settrace(previous_trace)
+        self.assertTrue(interrupted)
+        self.assertEqual(launch.call_count, 1)
+        self.assertEqual(self.process.mock_calls, [call.kill(), call.wait()])
+        run = read_record(self.out)
+        self.assertEqual(run["state"], "INTERRUPTED")
+        self.assertEqual(run["commands"][0]["phase"], "STARTING")
+        self.assertEqual(run["commands"][1]["phase"], "PENDING")
+
+    def test_popen_failure_has_no_child_to_reap_and_next_command_runs(self):
+        with patch("gki_surface.build.subprocess.Popen",
+                   side_effect=[FileNotFoundError("missing compiler"), self.process]) as launch, \
+                patch("gki_surface.semantic.summarize_ast", return_value=([], [])):
+            result = extract_ast(self.build, self.out)
+        self.assertEqual(launch.call_count, 2)
+        # The second, successful child is waited for once and never killed.
+        self.assertEqual(self.process.mock_calls, [call.wait(timeout=180)])
+        self.assertEqual([entry["status"] for entry in result["entries"]], ["AST_ERROR", "OK"])
+        run = read_record(self.out)
+        self.assertEqual(run["state"], "FINISHED")
+        self.assertEqual([item["status"] for item in run["commands"]], ["AST_ERROR", "OK"])
+        self.assertNotIn("process_returncode", run["commands"][0])
+
     def test_record_failure_after_timeout_keeps_timeout_and_reaped_code(self):
         self.process.wait.side_effect = [subprocess.TimeoutExpired(["clang"], 5), -9]
         with self.fail_record_replace_at("PROCESS_EXITED"), \

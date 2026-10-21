@@ -146,10 +146,11 @@ def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler
                 run.prepared(execution, command)
                 with target.open("w", encoding="utf-8") as stdout, stderr.open("w", encoding="utf-8") as errors:
                     run.starting(execution, stderr)
-                    process = subprocess.Popen(command, cwd=execution["directory"], stdout=stdout,
-                                               stderr=errors, start_new_session=True)
+                    process = None
                     reaped = False
                     try:
+                        process = subprocess.Popen(command, cwd=execution["directory"], stdout=stdout,
+                                                   stderr=errors, start_new_session=True)
                         run.running(execution, getattr(process, "pid", None))
                         try:
                             code = process.wait(timeout=timeout)
@@ -166,7 +167,7 @@ def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler
                     except BaseException as error:
                         # The child owns a separate session. Reap our direct child
                         # on every abort, including record failures and Ctrl+C.
-                        if not reaped:
+                        if process is not None and not reaped:
                             try:
                                 try:
                                     process.kill()

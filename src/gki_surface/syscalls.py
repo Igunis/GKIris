@@ -4,9 +4,29 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .config import Config, preprocessor_guards
+from .config import Config, physical_lines, preprocessor_guards
 from .model import identity
 from .kbuild import Kbuild
+
+
+def _logical_lines(source: str) -> list[tuple[int, str]]:
+    """Splice before removing comments, retaining each logical line's physical start."""
+    lines, starts, pending, start = [], [], "", 1
+    for number, physical in enumerate(physical_lines(source), 1):
+        splice = re.search(r"\\\r?\n$", physical)
+        if splice:
+            pending += physical[:splice.start()]
+            continue
+        lines.append(pending + physical.rstrip("\r\n"))
+        starts.append(start)
+        pending, start = "", number + 1
+    if pending:
+        lines.append(pending)
+        starts.append(start)
+    cleaned = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*.*?\*/|//[^\n]*',
+                     lambda m: re.sub(r"[^\n\r]", " ", m[0]) if m[0].startswith(("/*", "//")) else m[0],
+                     "\n".join(lines), flags=re.S)
+    return list(zip(starts, cleaned.split("\n")))
 
 
 def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str] | None = None) -> list[dict]:
@@ -18,21 +38,53 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
     for fn in index.get("functions", []):
         implementations.setdefault(fn["name"], []).append(fn)
     macros = {"__BITS_PER_LONG": 64, "__KERNEL__": 1, "__aarch64__": 1}
-    for header in (root / "arch/arm64/include/asm/unistd.h", root / "arch/arm64/include/uapi/asm/unistd.h"):
+    headers = (root / "arch/arm64/include/asm/unistd.h", root / "arch/arm64/include/uapi/asm/unistd.h")
+    arch_defined, header_mentions = {}, set()
+    for header in headers:
         if header.is_file():
-            source = header.read_text(encoding="utf-8")
+            source = header.read_bytes().decode("utf-8")
             header_guards = preprocessor_guards(source)
-            for n, line in enumerate(source.splitlines()):
-                match = re.match(r"\s*#define\s+(__ARCH_WANT_\w+|__ARCH_WANT_COMPAT_\w+)(?:\s+(\d+))?\s*$", line)
-                if match and config.evaluate(header_guards[n], False) is True:
-                    macros[match[1]] = int(match[2]) if match[2] else 1
+            for number, line in _logical_lines(source):
+                mentions = set(re.findall(r"\b__ARCH_WANT_\w+\b", line))
+                header_mentions.update(mentions)
+                match = re.match(r"\s*#\s*define\s+(__ARCH_WANT_\w+)\b(.*)", line)
+                if match:
+                    enabled = config.evaluate(header_guards[number - 1], False)
+                    # defined(NAME) does not require evaluating NAME's replacement tokens.
+                    if enabled is True:
+                        arch_defined[match[1]] = True
+                        macros.pop(match[1], None)
+                        value = match[2].strip()
+                        if not value or value.isdecimal():
+                            macros[match[1]] = int(value) if value else 1
+                    elif enabled is None and arch_defined.get(match[1]) is not True:
+                        arch_defined[match[1]] = None
+                    else:
+                        arch_defined.setdefault(match[1], False)
+                elif re.match(r"\s*#\s*undef\b", line):
+                    # shortcut: no general macro environment; unsupported updates stay unknown.
+                    for name in mentions:
+                        arch_defined[name] = None
+                        macros.pop(name, None)
     context = Config(config.values, config.complete, macros)
+
+    def defined(match):
+        name = match[1]
+        # Native arm64 never defines __SYSCALL_COMPAT, even with CONFIG_COMPAT=y.
+        if name == "__SYSCALL_COMPAT" or name == "__ARCH_NOMMU" and config.value("CONFIG_MMU") == "y":
+            return "0"
+        if name.startswith("__ARCH_WANT_"):
+            value = arch_defined.get(name, False if name not in header_mentions and all(h.is_file() for h in headers) else None)
+            if value is not None:
+                return str(int(value))
+        return match[0]
+
     for abi, path in tables:
         if not path.is_file():
             continue
-        content = path.read_text(encoding="utf-8")
+        content = path.read_bytes().decode("utf-8")
         guards, numbers = preprocessor_guards(content), {}
-        for line, raw in enumerate(content.splitlines(), 1):
+        for line, raw in _logical_lines(content):
             define = re.match(r"\s*#define\s+(__NR\w*)\s+(\d+)\s*(?:/\*.*)?$", raw)
             if define:
                 numbers[define[1]] = int(define[2])
@@ -47,9 +99,12 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
             if abi == "native" and match[1] in {"__SC_3264", "__SC_COMP_3264"} and len(args) >= 3:
                 handler = args[2]
             guard = guards[line - 1]
-            enabled = context.evaluate(guard, False)
+            evaluated_guard = re.sub(r"defined\s*\(\s*(\w+)\s*\)", defined, guard)
+            enabled = context.evaluate(evaluated_guard, False)
             if abi == "compat" and config.value("CONFIG_COMPAT") == "n":
                 enabled = False
+            elif abi == "compat" and config.value("CONFIG_COMPAT") is None and enabled is not False:
+                enabled = None
             entry = "__arm64_" + handler
             state = "EXCLUDED_BY_CONFIG" if enabled is False else "UNIMPLEMENTED_ENTRY" if handler == "sys_ni_syscall" else "IMPLEMENTATION_UNVERIFIED"
             if symbols is not None and entry in symbols and enabled is not False:
@@ -61,7 +116,8 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
                 "implementation_candidates": [{"function": f["name"], "source": {"path": f["path"], "line": f["line"]},
                     "guard": f["guard"], "guard_enabled": config.evaluate(f["guard"]),
                     "selection": kbuild.explain(f["path"], config)} for f in implementations.get(handler, [])],
-                "reason": "Table declarations alone do not prove non-weak implementation or successful invocation."})
+                "reason": "Table declarations alone do not prove non-weak implementation or successful invocation."
+                    + (" ABI/config guard unresolved; retained declaration is not proven active." if enabled is None else "")})
     return result
 
 

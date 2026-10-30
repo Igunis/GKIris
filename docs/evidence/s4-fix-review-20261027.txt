@@ -1,0 +1,72 @@
+S4 F01/F02 독립 재검수 — 2026-10-27
+판정: PASS_FOR_S4_FIX_SCOPE. F01/F02 해결 확인, 추가 필수 재작업 없음.
+
+진행 판단
+이전 G02~G08의 독립 재현과 이번 두 오류 보완 검수를 합쳐,
+계획한 S4 범위는 완료로 정리하고 S5로 넘어가도 된다.
+전체 GKI 분석/빌드/실기기 접근 가능성의 완료를 뜻하지 않는다.
+
+1. 두 지적의 해결을 같은 입력에서 직접 확인
+- 이전 검수의 실제 헤더 6개 x 정상/주석 두 형식/식별자 연결 LF·CRLF 묶음을
+  새 검수 폴더로 복사했다. 각 입력 바이트가 이전 재현과 이번 제출본 모두에 일치한다.
+- F01: WANT 정의 뒤 block 또는 line 주석이 있어도 syscall 79/80이 잘못 제외되지 않는다.
+- F02: sys_io + backslash-newline + ctl이 sys_ioctl로 복원되고,
+  entry도 __arm64_sys_ioctl이다. LF와 CRLF 모두 통과했다.
+- 정상과 네 변형 모두 Clang을 다시 실행했다. 각 native 306개의 번호·handler·출현 수가
+  분석기와 정확히 같다. 모든 선언의 ID와 물리 source 위치는 같은 입력의 수정 전후 동일하다.
+- 새 논리 행 처리에 대해 문자열/escape 보존, 여러 줄 주석, 줄 연결 뒤 // 주석,
+  기존 공백 유지와 물리 행 대응의 작은 확인 6건도 통과했다.
+
+2. 수정 전 실패와 수정 후 시험
+- 현재 syscall 시험 8개를 수정 전 코드에 적용했다.
+  새 네 메서드에서 assertion/subtest 실패 11건, 오류/skip 0을 독립 재현했다.
+- 현재 전체 unittest: 105 PASS / FAIL 0 / ERROR 0 / SKIP 0.
+  기존 실제 common 및 작은 Clang 시험도 활성화했다. 실행 프로세스 약 41.14초.
+- 테스트 자식 프로세스에 PYTHONPATH/GKI_COMMON_ROOT/GKI_TEST_CLANG을 명시했다.
+  실제 import 경로와 stdout/stderr·종료 코드가 각각의 명령 JSON/로그에 있다.
+
+3. 기준 ABI와 CLI 결과 보존
+- 기준 원본의 COMPAT y/n/미지정 3개를 현재 코드로 다시 실행했다.
+  각각 선언 775개, native 327 / compat 448, ID 중복 없음.
+- 구현 후보·guard·selection·reason을 포함한 전체 레코드가 이전 독립 검수 및
+  이번 제출 결과와 정확히 같다. 과거 복구한 18개 선언과 native 제외 21개도 유지된다.
+- 미지정 compat 448개의 unresolved reason을 유지했다. 비제외를 활성/실행 성공으로
+  해석하지 않는다. 775는 ABI 선언 레코드 수이며 고유 활성 syscall 수가 아니다.
+- 원본 실제 헤더의 native/compat y/n을 Clang으로 4회 다시 확인했다.
+  선택된 native는 각각 306, compat는 y 448/n 0이며 번호·handler 출현 수가 같다.
+  변형 대조 5회와 합쳐 이번 작은 헤더 전처리 확인은 9회다.
+- 실제 11파일 부분 색인을 CLI analyze로 다시 소비했다. 종료 0.
+  syscall의 생성 인터페이스 연결 부가 필드, 인터페이스 전체 필드와 summary까지
+  이전 독립 검수 및 이번 제출 결과와 동일하다.
+
+4. 변경 범위와 보존
+- 변경은 syscalls.py, test_syscall_inventory.py, 진행 문서 두 개와 새 근거 JSON의
+  5개 파일에 한정됐다. 나머지 분석기·공동 시험은 그대로다.
+- 원본 29개, 기존 보호 자료 3,397개, 이번 감사 대상 270개, 프로젝트 48개를
+  검수 전후 해시로 확인했다. 이 수치에는 포함 관계가 있어 합산하지 않는다.
+- 실제 커널 참조 38개, 이전 대형 산출물 9개 및 변형 헤더 30개도 해시를 확인했다.
+  커널 HEAD는 6612ef9d0b09420469e261578372ab3cc9aa9cf1, Git clean이다.
+  README 커밋 원본이며 팀 로컬 수정 13개가 포함된 입력이라고 간주하지 않았다.
+- sky HEAD 5535ba39d570fed05d0d5f7b635108a5f4cdba67 및 미커밋 상태 유지.
+  stage는 비어 있다. 누적 제출 후보 26개, git diff --check 통과.
+- 기존 계열 20개 실험은 source/config/Kbuild/analysis와 입력·출력 해시가 같으므로
+  이전 독립 재현을 재사용했다. 실제 부분 파싱·주간 데모 전체를 불필요하게 반복하지 않았다.
+- 공유용 근거 JSON의 코드 해시와 관련 문서 파일 링크를 확인했다.
+
+5. 남은 범위와 다음 단계
+S5에서 최종 코드 버전을 식별하고, 새 전체 색인·계열/미지원 집계와 과거 결과의
+회귀 비교를 수행한 뒤 최종 인계 자료를 정리한다. 기존 색인/캐시는 그대로 보존한다.
+G01 최신 전체 집계와 G09 최종 인계는 아직 남는다.
+touch의 같은 빌드 출처 .config/compdb/실제 TU AST/링크 검증은 별도 담당이다.
+일반 CPP/Make 해석, 모든 UNKNOWN 제거, weak alias/실행 성공 증명은 이번 승인 범위가 아니다.
+
+검수 근거
+- verification.json: F01/F02 종료 및 이번 검증 범위.
+- files_before.json / files_after.json: 보존/변경 범위/Git 상태.
+- before_tests.json / current_tests.json 및 해당 로그: 수정 전후 시험.
+- edges/*/after.json 및 edge_*.stdout/stderr.log: 동일 입력 변형과 새 Clang 대조.
+- abi_y/n/missing.json, real_*.log, cli_analysis.json: 실제 ABI/CLI 재현 결과.
+- logical_line_checks.json: 새 논리 행 처리의 작은 독립 확인.
+
+프로젝트·원본 커널은 편집하지 않았고 새 검수 폴더에만 자료를 작성했다.
+커널 빌드·전체 TU AST·전체 재색인·commit·push는 수행하지 않았다.

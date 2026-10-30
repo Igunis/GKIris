@@ -1,0 +1,131 @@
+{
+  "status": "SELF_VERIFIED_PENDING_INDEPENDENT_REVIEW",
+  "review": "batch_s4_remaining_review/FEEDBACK.txt: CHANGES_REQUIRED F01/F02",
+  "kernel_commit": "6612ef9d0b09420469e261578372ab3cc9aa9cf1",
+  "team_local_13_changes_applied": false,
+  "code_hashes": {
+    "src/gki_surface/syscalls.py": "5c19424313014e5aef4e3086ecf27fca02f89715e4b4a9d87bd3b3287296b26b",
+    "tests/test_syscall_inventory.py": "22178952dfd3d3a881c87e856a64bf3591a5c6184a9074e7383b99ee70bdae60"
+  },
+  "tests_before": {
+    "run": 8,
+    "failures": 11,
+    "errors": 0,
+    "skips": 0
+  },
+  "tests_after": {
+    "run": 8,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "full_suite": {
+    "run": 105,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 38.088662850999995
+  },
+  "header_variants": [
+    {
+      "case": "unchanged",
+      "nonexcluded": 306,
+      "exact": true,
+      "missing": [],
+      "unexpected": []
+    },
+    {
+      "case": "block_comment",
+      "nonexcluded": 306,
+      "exact": true,
+      "missing": [],
+      "unexpected": []
+    },
+    {
+      "case": "line_comment",
+      "nonexcluded": 306,
+      "exact": true,
+      "missing": [],
+      "unexpected": []
+    },
+    {
+      "case": "split_handler_lf",
+      "nonexcluded": 306,
+      "exact": true,
+      "missing": [],
+      "unexpected": []
+    },
+    {
+      "case": "split_handler_crlf",
+      "nonexcluded": 306,
+      "exact": true,
+      "missing": [],
+      "unexpected": []
+    }
+  ],
+  "real": {
+    "result": "PASS",
+    "abi": {
+      "y": {
+        "count": 775,
+        "native": 327,
+        "compat": 448,
+        "native_excluded": 21,
+        "recovered_multiline": 18,
+        "all_fields_equal_previous_submission": true,
+        "all_fields_equal_review": true,
+        "implementation_fields_equal": true,
+        "ids_equal": true,
+        "native_oracle_count": 306,
+        "compat_oracle_count": 448
+      },
+      "n": {
+        "count": 775,
+        "native": 327,
+        "compat": 448,
+        "native_excluded": 21,
+        "recovered_multiline": 18,
+        "all_fields_equal_previous_submission": true,
+        "all_fields_equal_review": true,
+        "implementation_fields_equal": true,
+        "ids_equal": true,
+        "native_oracle_count": 306,
+        "compat_oracle_count": 0
+      },
+      "missing": {
+        "count": 775,
+        "native": 327,
+        "compat": 448,
+        "native_excluded": 21,
+        "recovered_multiline": 18,
+        "all_fields_equal_previous_submission": true,
+        "all_fields_equal_review": true,
+        "implementation_fields_equal": true,
+        "ids_equal": true
+      }
+    },
+    "actual_header_oracles": 4,
+    "cli": {
+      "exit_code": 0,
+      "syscalls": 775,
+      "interfaces": 279,
+      "all_syscall_fields_equal_review": true,
+      "all_interface_fields_equal_review": true,
+      "summary_equal": true,
+      "direct_inventory_equal": true
+    },
+    "family_experiments_repeated": false,
+    "partial_index_reparsed": false
+  },
+  "prior_review_sha256": "f967bd4c3533b9bef09215f25f2d2ab953fead161efb98bf4879b03c1a99dc8f",
+  "old_sources_and_results_preserved": true,
+  "source_kbuild_family_experiments_repeated": false,
+  "limitations": [
+    "Fixed ARM64 header inventory, not general CPP",
+    "No public schema/graph change",
+    "Table entries and partial functions do not prove weak aliases/link/runtime",
+    "No whole index/build/full AST"
+  ],
+  "raw_evidence": "codex_cli/batch_s4_remaining_fix",
+  "raw_evidence_shared": false
+}

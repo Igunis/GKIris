@@ -1,0 +1,135 @@
+{
+  "date": "2026-10-27",
+  "result": "PASS_FOR_SUBMITTED_FIX_SCOPE",
+  "scope": "Two requested fixes and submitted evidence; not overall S3/phase1 proof.",
+  "source_verification": {
+    "path": "codex_cli/batch_s3_config_kbuild_fix_review/verification.json",
+    "sha256": "12465ae42810b1f53e94a7c58b19e8796a288837693ade7a6b1f22b853c2cb62"
+  },
+  "tests_after": {
+    "run": 92,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 40.209953363999986
+  },
+  "tests_before": {
+    "methods": 5,
+    "assertion_subtest_failures": 21,
+    "errors": 0,
+    "skips": 0
+  },
+  "real_files": 6,
+  "real_cases": 21,
+  "candidates_each": 60,
+  "regression_fixtures": 8,
+  "clang_guard_cases": 16,
+  "acceptance_status": {
+    "EVIDENCE_LINKED": 16,
+    "NEEDS_EVIDENCE": 10,
+    "OTHER_OWNER": 2
+  },
+  "acceptance_meaning": "Evidence availability, not a completion percentage or 16 final approvals",
+  "kernel": {
+    "commit": "6612ef9d0b09420469e261578372ab3cc9aa9cf1",
+    "variant": "README original",
+    "team_local_modifications_applied": false
+  },
+  "analyzer_head": "5535ba39d570fed05d0d5f7b635108a5f4cdba67",
+  "reviewed_code_and_fixture_hashes": {
+    "tests/test_config_kbuild.py": "c6d9efb8ca1d5dd78f4d22288687579fea01eb541a13428f577393fe68f8f8d0",
+    "tests/test_config_kbuild_regressions.py": "6d346c865464e9b563306abdb1367e7a6c644b2633ce3a04d7adc0cbadd1652e",
+    "src/gki_surface/__init__.py": "86028277fe2a6deaffaf0d77d9d2f1d98f58ab7546c47936a65d07b9028c770e",
+    "src/gki_surface/analysis.py": "d40fd17c361487a6736a10f802ab04cb56681db421895ccdae8d4d13ec751014",
+    "src/gki_surface/build.py": "e56d1b4a69148a6b9e771026436cd727ddbdcd3bc4c8ed87fd19dfff761088fe",
+    "src/gki_surface/cli.py": "093a2277f04bdd89517655afe2ac3d7a68e027b02de9007e970c1aa54c1d6b4e",
+    "src/gki_surface/config.py": "e3a73b15a16c276c5119b967dedf7bbad68499ca855419298e14ba1b13f0b083",
+    "src/gki_surface/kbuild.py": "2c502c83e5bec207beca2f0b4b1fd73e0c10bc0c9d0a49cc98ed157532ef433f",
+    "src/gki_surface/model.py": "9c73342e6c67a80392e9edf56184274d4c79e488acb0e80ec83c0064e95e59a1",
+    "src/gki_surface/report.py": "5626e464200d70d3fbcca1bc46b673a9b6c47ef888a5d9f7beb3bf3a2424dd40",
+    "src/gki_surface/rules.py": "e2ce69c0a523c773f6414609861e4ba9089fbec33cca8b69ef8f89bd28581681",
+    "src/gki_surface/semantic.py": "38899fd56cbffe920d87c20f04c8c89bfb417ef22d3214c8418d168deecb87c6",
+    "src/gki_surface/source.py": "afa85686714faa6b622ebf7094f769226824df7af713acc4637ba1d3ab0e2981",
+    "src/gki_surface/syscalls.py": "84502a83bef027af63ed8c4eebf3a0eb97cb6e489a8704dac50cfd973c28c377",
+    "tests/fixtures/mini/Makefile": "020d9dbcfe2fa90e2c1a9b8bbd01d27e39f86813ce0ea77b7157199807bf8724",
+    "tests/fixtures/mini/config.h": "e417e0b790eb624927869abcdc3e937237ff4770b2500ed7c96be1e3a26073b0",
+    "tests/fixtures/mini/disabled.c": "a4b43bc2bf909b61c8c7ab4584c241f657f94a002888483bdab9618cb88672e4",
+    "tests/fixtures/mini/final.config": "aa8cf0599d20ef0ac6bf234aa45b6a4e87b9f81c8e14f366a67f456feb2015df",
+    "tests/fixtures/mini/interfaces.c": "34ccd4c59bed098fbc47cd9bed44041120862eefd9015b79ffde268928a4a95b",
+    "tests/fixtures/mini/interfaces.h": "e78160d921e2330a5412096febf6d9732df49b77257f15cce25061ae40948c45",
+    "tests/test_edges.py": "65309733953c94712a3d45f934e0850c9c9c0b3a406c417897bf1b0edbac9608",
+    "tests/test_real_source.py": "1d558fefec34ce6ccf8a6323391c1fdab3b017e583478ab0144722f1e2fbb0eb",
+    "tests/test_source_coverage.py": "f291d0b498ce7a20085707b7b1f69e675831b0401a746d15be982c5946eff398",
+    "tests/test_surface.py": "ba4cd6a9116bece157e4c82c65488c2b25027812a2d52c22a758349478136df5"
+  },
+  "current_extractor_digest": "73cefd1efddb8045c2d69f06a41b2a019943a26d987f00fc47b18bc4c322407f",
+  "historical_full_index": {
+    "date": "2026-10-20",
+    "extractor_digest": "d49450c58d5ba36618ae8100b5baa25abbc4c8ecd4d61723f75d9452a2491474",
+    "source_digest": "ad775a4318d24cfe0c23b53f9f9209e39255e143c358b6262bc3fa7bb6fef3e3",
+    "source_index_sha256": "c3947e6569b235146b49da88122bb5554c2926f65782216b155e0efd69c45c59",
+    "cache_sha256": "8518b0c6a4c1c26fe03adba877824ac1e0e053289f93e46c669c9100773bf57b",
+    "counts": {
+      "survey_files": 61721,
+      "object_records": 402588,
+      "supported_operation_fields": 22869,
+      "function_records": 304022,
+      "syscall_macro_expressions": 544,
+      "syscall_roots": 570,
+      "diagnostic_records": 169914
+    },
+    "current_code_result": false,
+    "large_files_shared": false
+  },
+  "review_sources": [
+    {
+      "repository_path": "docs/evidence/s2-real-review.txt",
+      "source": "codex_cli/s2_readme_tests_review/FEEDBACK.txt",
+      "sha256": "656923fb64dd39a3008f4de8654066c32adaa130508f48589b8c3c023cdf5052",
+      "bytes": 4145,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    },
+    {
+      "repository_path": "docs/evidence/s2-coverage-review.txt",
+      "source": "codex_cli/s2_coverage_review/FEEDBACK.txt",
+      "sha256": "6f773dbae2b37b8de385a2112995dddd9d25ac6d87d6c5001bcc351fc5fd93e4",
+      "bytes": 6082,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    },
+    {
+      "repository_path": "docs/evidence/c17-review.txt",
+      "source": "codex_cli/s4_c17_review/FEEDBACK.txt",
+      "sha256": "3d4471169dfaa7ef4a2c7b0ce3f55cd8cafa6af8ae7440fa21ffdce35d369a1c",
+      "bytes": 5163,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    },
+    {
+      "repository_path": "docs/evidence/c18-review.txt",
+      "source": "codex_cli/s4_c18_review/FEEDBACK.txt",
+      "sha256": "bba1e8956b98b8369fe3203c177d1383e40ce1af0f213959f4986e280fcb3420",
+      "bytes": 5047,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    },
+    {
+      "repository_path": "docs/evidence/c15-fullindex-review.txt",
+      "source": "codex_cli/batch_c15_fullindex_review/FEEDBACK.txt",
+      "sha256": "912bc80763759ad74707e82f7d1754bce71346a8570c0c4b44514910784b37e9",
+      "bytes": 7033,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    },
+    {
+      "repository_path": "docs/evidence/s3-review-20261027.txt",
+      "source": "codex_cli/batch_s3_config_kbuild_fix_review/FEEDBACK.txt",
+      "sha256": "47480a6f75b4c354e545f266136e1ed20cd0794228302a2f125b273db0368826",
+      "bytes": 7122,
+      "copy": "byte-identical review text; original raw execution logs remain local"
+    }
+  ],
+  "sharing": "Prepared in working tree; not committed/pushed/sent",
+  "limitations": [
+    "No final phase1 completion approval",
+    "No current whole-kernel index or full analysis",
+    "No kernel build/full AST/runtime-access proof",
+    "Team local kernel changes 13 not applied"
+  ]
+}

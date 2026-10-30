@@ -2,17 +2,30 @@
 
 안드로이드 `android14-6.1` GKI `common`의 ARM64 및 AArch32 compat 경로를 대상으로, 사용자 공간 인터페이스 후보와 설정·핸들러·등록 경로의 근거를 분리해 기록하는 정적 분석기다. 현 단계의 결과는 **실기기 접근 가능성이나 취약점 영향 판정이 아니다.**
 
+**처음 읽는 분은 [sky 1차 제출 요약](docs/sky-submission.md)을 먼저 보세요.**
+자세한 근거는 [기술 인계](docs/sky-final-handoff.md)와 [작은 CLI 데모](docs/sky-demo.md)에 있다.
+S0~S5 재검토에서 확인한 주석·문자열 오탐, 정수 계산, 식별자 토큰 오류를 보완했다.
+2026-10-29 물리 행 수정은 [독립 검수](docs/evidence/physical-line-fix-review-20261029.txt)에서
+`PASS_FOR_PHYSICAL_LINE_FIX_SCOPE`로 승인됐다. 검수된 전체 시험은 145 PASS / FAIL·ERROR·SKIP 0이며,
+고정 입력의 전체 색인·직접 호출 audit·ABI 비교도 해당 범위에서 통과했다.
+[sky 개인 1차 기준 대조](docs/sky-phase1-acceptance.md)는 기존 30기준 중 충족27·증거 부족0·후속2·담당 밖1이다.
+**sky 개인 기술 완료 기준은 [독립 검수](docs/evidence/phase1-final-20261029/REVIEW.txt)를 통과했다.** 최종 제출 자료를 준비했으며 커밋·push·팀 전달은 보류 상태다. 제출 정리를 위해 전체 시험/색인을 다시 실행하지 않았다.
+실제 빌드·전체 AST·최종 설정 전체 분석과 팀 전달·수신 확인은 별도다.
+현재 수치·경로·한계는 최신 인계 문서를 따른다.
+
 ## 현재 상태
 
 | 항목 | 상태 |
 |---|---|
 | Python CLI와 계열별 추출·분석 모델 | 구현됨. 지원 패턴 밖의 경로는 미확인으로 남김 |
-| 전체 `common` 소스 후보 색인 | 이 작업 공간의 `output/phase1/source-index.json` 생성됨. Git 추적 제외 |
-| 최종 `.config` 기록 | `output/phase1/build-unverified.json`에 있음. `BUILD_NOT_VERIFIED` |
+| 전체 `common` 소스 후보 색인 | README 커밋 원본의 새 색인 생성. 최신 경로·해시는 인계 문서 참조, Git 제외 |
+| sky 입력의 최종 `.config` | 미확보. mini/fragment 실험 설정과 구별 |
 | 기준 빌드와 compilation database | 성공 미확인. `compile_commands.json` 없음 |
-| 전체 Clang AST 확인·최종 분석·독립 검토 | 미완료 |
+| 전체 Clang AST 확인·최종 설정 기반 분석 | 미완료. 작은 시험/전처리 대조와 구별 |
 
-기준 커널 HEAD는 `6612ef9d0b09420469e261578372ab3cc9aa9cf1`이다. 로컬 커널 수정 13개는 기존 상태 그대로 보존했으며, 빌드 기록에 Git 상태와 diff를 담았다. 색인 파일에는 조사한 소스의 내용 해시가 있다. 같은 커밋만 체크아웃해도 동일한 입력이 되는 것은 아니다.
+기준 커널 HEAD는 `6612ef9d0b09420469e261578372ab3cc9aa9cf1`이며 sky가 검증한 소스는 Git clean이다.
+**README 커밋 원본을 사용했으며 팀장님의 로컬 수정 13개는 미반영**이다.
+팀의 별도 `build-unverified.json` 기록이나 Pixel7 빌드 입력과 혼합하지 않는다.
 
 ## 저장소 구성
 
@@ -25,14 +38,16 @@ TODO.md                  touch·sky의 병렬 작업과 완료 기준
 output/phase1/           생성된 JSON·캐시·빌드 산출물( Git 추적 제외 )
 ```
 
-커널 소스는 이 저장소에 포함하지 않는다. 현재 작업 공간에서는 `../environ/android-kernel-gki/common`을 입력으로 사용한다. 다른 위치에 둘 경우 `--source`와 실제 소스 시험의 `GKI_COMMON_ROOT`를 지정한다.
+커널 소스는 이 저장소에 포함하지 않는다. sky의 WSL Pixel7-Build 입력은
+`/home/sky/android-kernel/readme-common-6612ef9d0b09`다. 다른 위치에서는 `--source`와
+실제 소스 시험의 프로세스 환경변수 `GKI_COMMON_ROOT`를 지정한다.
 
 ## 시작하기
 
 WSL Ubuntu에서 실행한다.
 
 ```sh
-cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
+cd /absolute/path/to/kernel-source-analyzer
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 .venv/bin/python -m unittest discover -s tests -v

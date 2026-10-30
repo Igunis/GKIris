@@ -1,0 +1,106 @@
+R-A01-F01 인수 주석 수정 — 독립 재검수 / 2026-10-29
+
+판정
+요청한 R-A01-F01 수정은 검수 통과.
+단, 기존 OBS-PHYSICAL-LINE-01은 후보 누락뿐 아니라 조건의 참/거짓을 바꾸는 오류로
+확인되어 1차 산출물 최종 완료 판정은 계속 보류한다. 다음 수정 묶음의 우선순위는 P1이다.
+이번 인수 처리 수정을 되돌리거나 S0~S5 전체를 처음부터 다시 수행할 필요는 없다.
+
+1. 이번 수정에서 직접 확인한 내용
+- 최종 전체 시험134개 재실행: PASS134, FAIL/ERROR/SKIP0.
+- 정상/앞 주석/쉼표 주석/세미콜론 주석/여러 줄/줄 연결의 독립6입력을 확인했다.
+  dev_attr_real 및 real_show가 복원되고 같은 시작 행의 객체 필드·ID가 동일하다.
+- 프로젝트 회귀에는 소비자 후보·등록 연결, 계열별 정상 대조, CONFIGFS 빈 접두사,
+  중첩 괄호/리터럴, 위치, 호출별 미지원 진단, 숫자 이름 결합 계약이 포함돼 있다.
+- 변경을 읽고 미지원 호출을 이름 전체가 아니라 성공한 위치별로 구분함을 확인했다.
+- source.py 이외 생산 코드가 이번 묶음에서 바뀌지 않았고 정수/식별자 수정은 보존됐다.
+- 기존 보호 파일5,346개, 제출 manifest637개, 프로젝트59개, baseline56개 해시 일치.
+  기존 대형62개 및 신규 최종28개, 총90개 대형 파일의 SHA-256 일치.
+  검수 시작/종료의 파일·Git 상태가 동일하며 staged 없음, diff --check 정상이다.
+
+2. 전체 결과 및 ABI
+최종 새 source-index.json을 직접 스트리밍하여 extractor_digest 필드 한 곳만
+직전 값으로 치환한 SHA-256을 계산했다. 결과는 직전 최종 JSON의 실제 SHA-256
+577ea64d419d6bb2debabe4e80617ef0cf6907b4ce4826f94c027464658fbf8f와 같았다.
+따라서 생성기 digest 외에 전체 JSON의 다른 바이트는 동일하다.
+이는 수치만 같은 것이 아니라 모든 레코드·필드·중복·내부 순서까지 같음을 확인한 것이다.
+생성 시 코드 해시와 현재 코드/시험/fixture 해시도 일치한다.
+전체 색인을 다시 생성하지는 않았다.
+
+최신 함수 입력으로 ABI y/n/missing을 다시 계산했고 각775개 선언 전체가
+이번 제출본 및 직전 최종본과 동일했다. 구현 후보를 최종 링크 성공으로 해석하지 않는다.
+실제 커널 Git 상태도 clean이다.
+근거: index_identity.json, large_hashes.json, abi_verification.json, tests.json,
+      arguments_probes.json, small_before.json, small_after.json.
+
+3. [P1] OBS-PHYSICAL-LINE-01 — 물리 행과 guard 대응 불일치
+주요 위치:
+  project/src/gki_surface/source.py:172 — decoded.splitlines()로 directive_lines 생성
+  project/src/gki_surface/config.py:174 — source.splitlines(keepends=True)로 CPP span 생성
+  관련 점검: source.py:178의 bytes 행 처리, :608의 fallback includes/diagnostics 행 처리.
+
+Python str.splitlines()는 폼피드 등도 행 경계로 해석한다.
+반면 현재 Tree-sitter 위치 및 data.count(b'\n')로 얻은 위치는 다른 기준을 쓴다.
+그 결과 정상 선언의 위치를 #define/#endif 등의 다른 행으로 오인하거나,
+선언·필드에 다른 행의 조건을 붙인다. 한쪽 행 목록만 고치면 나머지 경로가 어긋날 수 있다.
+
+A. 실제 common의 누락 — 직접 재현
+drivers/scsi/st.c:4607, static DEVICE_ATTR_RO(defined)
+파일 SHA-256: 15c28a54c0628b3859194486d1e59e9e744bbda57f2d1d8555f0aa9238998743
+해당 byte offset123033 앞에 폼피드15개가 있다.
+수정 전 baseline과 현재 코드로 각각 재파싱해 해당 행의 객체/미지원 진단이
+모두 없는 것을 확인했다. 이번 인수 처리 수정으로 새로 생긴 회귀가 아니다.
+
+B. 조건 오판 — 독립 추가 반례
+주석 안의 공백 하나만 폼피드로 바꾼 입력:
+  /* <폼피드> */
+  #if 0
+  static struct file_operations off_ops = { .read = off_read };
+  #else
+  static struct file_operations on_ops = { .read = on_read };
+  #endif
+정상 공백 대조: off_ops=False, on_ops=True.
+현재 폼피드 입력: off_ops=True, on_ops=False.
+실제 ARM64 Clang 전처리는 두 입력 모두 on_ops만 남긴다. 종료0/진단0.
+baseline에서도 같은 오판이 재현된다.
+
+폼피드/수직탭/U+2028을 주석에 넣은 별도 단일 #if 0 사례에서도 guard가 잘못1이 된다.
+소비자까지 확인했으며 정상 대조의 EXCLUDED_BY_CONFIG / INTERFACE_EXCLUDED가
+SOURCE_CANDIDATE / UNKNOWN으로 바뀐다. 위치 표시만의 문제가 아니다.
+근거: line_probes_probes.json, line_probes_baseline.json, branches_after/before.json,
+      guard_consumers.json 및 각 Clang stdout/stderr.
+
+C. 범위 해석
+저장된 직접 호출 audit의4744개 중 modeled4743, unmodeled0, 미대응1건 집계는 재검산했다.
+이 미대응이 st.c:4607임을 확인했다. audit를 PASS로 바꿀 근거는 없다.
+단, '직접 호출 점검에서 발견한 누락1건'은 '커널 전체의 남은 오류가1곳뿐'이라는 뜻이 아니다.
+guard 오판의 실제 전체 커널 발생량·최종 설정에서의 활성 영향량은 아직 측정하지 않았다.
+이번에42,882개 파일의 직접 매크로 검색 전체를 새로 실행한 것은 아니다.
+
+4. 다음 최소 보완 범위
+이 항목은 '기록만 남기고 완료'로 닫지 말고 별도 수정·검증한다.
+source.py/config.py의 C 소스 물리 행 기준과 CPP 논리 행/원문 위치 대응을 함께 맞춘다.
+config.py를 수정할 수 있으나 이미 검수한 정수 계산·식별자·y/m/n 의미는 유지한다.
+서로 다른 언어의 모든 splitlines() 호출을 일괄 변경하지 않는다.
+
+권장 순서:
+1) 최소 폼피드 누락과 위 #if 0/#else 양방향 오판을 회귀 시험으로 고정한다.
+   test_physical_lines.py는 현재 정상1 PASS, 반례4 FAIL / ERROR·SKIP0인 별도 시험이다.
+   branches_after/before.json의 양방향 오판도 함께 시험에 넣는다.
+2) LF/CRLF, 줄 연결, 파일 끝 개행 유무, 폼피드·수직탭·주석 안 Unicode 줄 구분자에서
+   directive/guard/Tree-sitter row/byte offset/원문 행 대응을 검사한다.
+   단독 CR 등 기존과 다른 입력 정책은 명확히 정하고 무조건 같은 처리라고 가정하지 않는다.
+3) 실제 st.c의 dev_attr_defined/defined_show 근거를 복구하고 주변 조건·행·ID를 대조한다.
+   한 파일만 예외 처리하지 말고 같은 행 계산 경로와 fallback includes/진단도 확인한다.
+4) 기존134개+새 회귀 및 작은 데모를 검증한다. 포함될 코드가 잘못 제외되는 경우와
+   제외될 코드가 잘못 포함되는 경우를 모두 확인한다.
+5) 코드 안정화 후 새 경로에 전체 색인을 한 번 생성하고 이번 최종본과 전수 대조한다.
+   guard·진단·누락 복구 등 변화의 원문 근거와 전체 영향량을 정리한다.
+   기존 미대응 직접 호출audit 및 ABI도 갱신하고 미확인 범위를 분리한다.
+6) 문서/근거를 최신 상태로 정리하고 독립 검수 대기로 멈춘다. 커밋/push는 계속 보류한다.
+
+5. 한계·보존
+이 검수는 실제 커널 빌드/전체 Clang AST/실기기 실행 검증이 아니다.
+README 커밋 원본이며 팀 수정13개 미반영이라는 입력 구분은 유지한다.
+프로젝트/커널/이전 자료를 수정하지 않았다. 이번 검수 자료만 새 폴더에 생성했다.
+검증기 초기 셸 인용 오류 및 JSON 공백 가정 오류는 RUN_NOTES.txt에 구분했다.

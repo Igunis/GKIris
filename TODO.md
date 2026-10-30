@@ -1,6 +1,6 @@
 # 1차 목표 TODO — touch / sky
 
-touch와 sky는 같은 기준 소스(`android14-6.1` `common`)와 출력 스키마(`gki-surface/1`)를 사용해 병렬로 작업한다. touch는 `feature/build-ast`, sky는 `feature/source-coverage` 브랜치를 사용한다. 두 작업자의 산출물은 나중에 통합할 수 있도록 입력 버전·근거·미확인 사항을 명시한다. 커널 원본의 기존 로컬 수정 13개를 정리·덮어쓰지 않는다. 출력 JSON, 빌드 산출물, SQLite 캐시는 Git에 올리지 않는다.
+touch와 sky는 같은 기준 소스(`android14-6.1` `common`)와 출력 스키마(`gki-surface/1`)를 사용해 병렬로 작업한다. touch는 `feature/build-ast`, sky의 실제 브랜치는 `sky`다(초기 권장명은 `feature/source-coverage`). 두 작업자의 산출물은 나중에 통합할 수 있도록 입력 버전·근거·미확인 사항을 명시한다. 커널 원본의 기존 로컬 수정 13개를 정리·덮어쓰지 않는다. 출력 JSON, 빌드 산출물, SQLite 캐시는 Git에 올리지 않는다.
 
 ## touch — GKI 빌드·Clang AST 검증
 
@@ -15,12 +15,17 @@ touch와 sky는 같은 기준 소스(`android14-6.1` `common`)와 출력 스키�
 
 ## sky — 전체 소스 후보·설정 모델의 누락 줄이기
 
+2026-10-29: 아래 네 항목은 [30기준·11계열 근거 대조](docs/sky-phase1-acceptance.md)에 따라
+기술 완료 기준의 [독립 검수](docs/evidence/phase1-final-20261029/REVIEW.txt)를 통과했다.
+[최종 제출 요약](docs/sky-submission.md)을 준비했다. touch/공통 통합/실제 전달 완료를 뜻하지 않는다.
+sky 입력은 README clean 원본이며 팀 로컬 수정13개는 미반영이다.
+
 **소유 파일:** `src/gki_surface/source.py`, `config.py`, `kbuild.py`, `syscalls.py`, `rules.py`, 새 시험 `tests/test_source_coverage.py`. 등록 그래프의 최종 의미 판정은 이 작업의 범위가 아니다.
 
-- [ ] 이미 생성된 전체 색인의 계열별 후보 수, 파싱 실패, 미지원 언어·매크로, `NO_MODELED_INTERFACE_PATTERN`을 집계해 **조사한 범위와 미지원 범위**를 공개한다.
-- [ ] 파일 전체 Kbuild 제외와 같은 파일의 `#if` 콜백 제외·대체를 구분한다. `y/m/n`, built-in/module 문맥, `CONFIG_COMPAT`, `IS_ENABLED`·`IS_REACHABLE` fixture를 보강한다.
-- [ ] fops/ioctl, socket/proto, procfs·debugfs, sysfs·configfs, sysctl, Netlink, syscall native/compat별 추출 규칙의 정상·제외·미해결 사례를 실제 `common`에서 회귀 시험으로 확인한다.
-- [ ] 미지원 매크로·동적 대입·다른 아키텍처 제외 이유를 기계적으로 조회할 수 있게 하고, 규칙을 추가해 색인을 다시 만들 때 기존 후보가 사라지지 않도록 회귀 시험을 만든다.
+- [x] 이미 생성된 전체 색인의 계열별 후보 수, 파싱 실패, 미지원 언어·매크로, `NO_MODELED_INTERFACE_PATTERN`을 집계해 **조사한 범위와 미지원 범위**를 공개한다.
+- [x] 파일 전체 Kbuild 제외와 같은 파일의 `#if` 콜백 제외·대체를 구분한다. `y/m/n`, built-in/module 문맥, `CONFIG_COMPAT`, `IS_ENABLED`·`IS_REACHABLE` fixture를 보강한다.
+- [x] fops/ioctl, socket/proto, procfs·debugfs, sysfs·configfs, sysctl, Netlink, syscall native/compat별 추출 규칙의 정상·제외·미해결 사례를 실제 `common`에서 회귀 시험으로 확인한다.
+- [x] 미지원 매크로·동적 대입·다른 아키텍처 제외 이유를 기계적으로 조회할 수 있게 하고, 규칙을 추가해 색인을 다시 만들 때 기존 후보가 사라지지 않도록 회귀 시험을 만든다.
 
 **완료 기준:** 지정 계열마다 소스 후보와 제외/미확인 사례가 최소 하나씩 검토되어 근거 위치가 있고, 전체 색인 요약에 파싱·모델 미지원량이 표시된다. 누락을 곧바로 ‘설정상 제외’로 바꾸지 않는다.
 

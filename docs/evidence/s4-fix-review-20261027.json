@@ -1,0 +1,34 @@
+{
+  "result": "PASS_FOR_S4_FIX_SCOPE",
+  "findings_closed": [
+    "F01",
+    "F02"
+  ],
+  "tests": 105,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "before_test_methods": 8,
+  "before_expected_subtest_failures": 11,
+  "real_abi_cases": 3,
+  "declarations_each": 775,
+  "native": 327,
+  "compat": 448,
+  "recovered_declarations_preserved": 18,
+  "native_excluded_preserved": 21,
+  "all_abi_fields_preserved": true,
+  "formatting_variants_and_control": 5,
+  "clang_oracles": 9,
+  "normalizer_checks": 6,
+  "cli_syscalls_interfaces_summary_exact": true,
+  "kernel": {
+    "head": "6612ef9d0b09420469e261578372ab3cc9aa9cf1",
+    "status": ""
+  },
+  "kernel_references": 38,
+  "large_artifacts_checked": 9,
+  "family_twenty_cases_reused_with_hash_checks": true,
+  "full_index_or_build_run": false,
+  "commit_push": false,
+  "limits": "Bounded S4 fix approval; S5 whole-tree aggregate/regression and final handoff remain."
+}

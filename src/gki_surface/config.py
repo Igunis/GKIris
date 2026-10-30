@@ -60,7 +60,7 @@ class Config:
 
 
 class Expression:
-    TOKEN = re.compile(r"\s*(defined|IS_ENABLED|IS_REACHABLE|IS_BUILTIN|IS_MODULE|[A-Za-z_]\w*|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|&&|\|\||==|!=|<=|>=|<<|>>|[()!~+\-*/%<>&|^])")
+    TOKEN = re.compile(r"\s*([A-Za-z_]\w*|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|&&|\|\||==|!=|<=|>=|<<|>>|[()!~+\-*/%<>&|^])")
     PRIORITY = {"||": 1, "&&": 2, "|": 3, "^": 4, "&": 5,
                 "==": 6, "!=": 6, "<": 7, ">": 7, "<=": 7, ">=": 7,
                 "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10}
@@ -90,6 +90,11 @@ class Expression:
         token = self.tokens[self.pos]
         self.pos += 1
         return token
+
+    @staticmethod
+    def signed(value: int | None) -> int | None:
+        # shortcut: signed intmax_t only; add typed arithmetic before supporting unsigned.
+        return value if value is not None and -(1 << 63) <= value < (1 << 63) else None
 
     def expr(self, precedence: int) -> int | None:
         token = self.take()
@@ -123,9 +128,10 @@ class Expression:
                 else:
                     left = int(value in ({"y", "m"} if token in ("IS_ENABLED", "IS_REACHABLE") else {"m"} if token == "IS_MODULE" else {"y"}))
         elif token[0].isdigit():
-            left = int(re.sub(r"[uUlL]+$", "", token), 0) if token != "0" else 0
+            left = None if 'u' in token.lower() else int(re.sub(r"[lL]+$", "", token), 0)
         else:
             left = self.config.symbol(token, self.module)
+        left = self.signed(left)
         while self.pos < len(self.tokens):
             op = self.tokens[self.pos]
             priority = self.PRIORITY.get(op, -1)
@@ -144,29 +150,68 @@ class Expression:
             return 1 if (a is not None and a != 0) or (b is not None and b != 0) else (None if a is None or b is None else 0)
         if a is None or b is None:
             return None
-        if op in ("<<", ">>") and not 0 <= b < 64:
+        if op in ("<<", ">>") and (a < 0 or not 0 <= b < 64):
             return None
+        if op in ("/", "%"):
+            if b == 0:
+                return None
+            quotient = (abs(a) // abs(b)) * (-1 if (a < 0) != (b < 0) else 1)
+            if Expression.signed(quotient) is None:
+                return None
+            return quotient if op == "/" else a - quotient * b
         actions = {"==": lambda: int(a == b), "!=": lambda: int(a != b), "<": lambda: int(a < b),
                    ">": lambda: int(a > b), "<=": lambda: int(a <= b), ">=": lambda: int(a >= b),
                    "+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b,
-                   "/": lambda: int(a / b), "%": lambda: a % b, "&": lambda: a & b,
+                   "&": lambda: a & b,
                    "|": lambda: a | b, "^": lambda: a ^ b, "<<": lambda: a << b, ">>": lambda: a >> b}
-        return actions[op]()
+        return Expression.signed(actions[op]())
+
+
+def physical_lines(source: str) -> list[str]:
+    """LF/CRLF rows with terminators, matching Tree-sitter's byte-row convention."""
+    # shortcut: lone CR needs a compiler/Tree-sitter position map before support.
+    if re.search(r"\r(?!\n)", source):
+        raise ValueError("Unsupported lone CR in C source; use LF or CRLF")
+    return re.findall(r"[^\n]*\n|[^\n]+$", source)
 
 
 def preprocessor_guards(source: str) -> list[str]:
     """One symbolic guard per source line, including inactive branches."""
-    guards, stack = [], []
-    include_guard = re.search(r"^\s*#\s*ifndef\s+(\w+)\s*\n\s*#\s*define\s+\1\b", source, re.M)
-    guard_name = include_guard[1] if include_guard and not include_guard[1].startswith("CONFIG_") else None
-    pending = ""
-    for line in source.splitlines():
-        guards.append(conjunction(*(entry[1] for entry in stack)))
-        pending += line.rstrip().removesuffix("\\")
-        if line.rstrip().endswith("\\"):
+    # CPP splices before recognizing comments; retain each logical line's physical span.
+    logical, spans, pending, span = [], [], "", 0
+    for physical in physical_lines(source):
+        span += 1
+        splice = re.search(r"\\\r?\n$", physical)
+        if splice:
+            pending += physical[:splice.start()]
             continue
-        match = re.match(r"\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)", pending)
-        pending = ""
+        logical.append(pending + physical.rstrip("\r\n"))
+        spans.append(span)
+        pending, span = "", 0
+    if span:
+        logical.append(pending)
+        spans.append(span)
+    source = "\n".join(logical)
+    # Comments can contain directive-looking text; retain strings and line positions.
+    source = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*.*?\*/|//[^\n]*',
+                    lambda m: re.sub(r"[^\n\r]", " ", m[0]) if m[0].startswith(("/*", "//")) else m[0],
+                    source, flags=re.S)
+    guards, stack = [], []
+    include_guard = re.match(r"\s*#\s*ifndef\s+(\w+)\s*\n\s*#\s*define\s+\1\b", source)
+    guard_name = include_guard[1] if include_guard and not include_guard[1].startswith("CONFIG_") else None
+    if guard_name:
+        depth = 0
+        for directive in re.finditer(r"^\s*#\s*(if|ifdef|ifndef|endif)\b[^\n]*", source, re.M):
+            depth += -1 if directive[1] == "endif" else 1
+            if depth == 0:
+                if source[directive.end():].strip():
+                    guard_name = None
+                break
+        else:
+            guard_name = None
+    for line, span in zip(source.split("\n"), spans):
+        guards.extend([conjunction(*(entry[1] for entry in stack))] * span)
+        match = re.match(r"\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)", line)
         if not match:
             continue
         directive, condition = match[1], match[2].strip()

@@ -184,6 +184,10 @@ def clang_forced_header_paths(trace, directory, source):
                 "Invalid forced-header trace filename")
         return decoded
 
+    def resolve(name):
+        path = Path(name)
+        return (path if path.is_absolute() else directory / path).resolve()
+
     with Path(trace).open(encoding="utf-8") as stream:
         for line in stream:
             match = marker.fullmatch(line)
@@ -194,18 +198,16 @@ def clang_forced_header_paths(trace, directory, source):
             if match:
                 previous, current = current, decode(match[1])
                 flags = match[2].split()
-                path = Path(current)
-                resolved = (path if path.is_absolute() else directory / path).resolve()
                 if not initial:
-                    require(resolved == source and not flags,
+                    require(resolve(current) == source and not flags,
                             "Forced-header trace primary source does not match actual TU")
                     initial = True
                 elif not returned and previous == "<built-in>" and "2" in flags and not current.startswith("<"):
-                    require(resolved == source and "1" not in flags,
+                    require(resolve(current) == source and "1" not in flags,
                             "Forced-header trace primary source return does not match actual TU")
                     returned = True
                 if pending is not None and "1" in flags and not current.startswith("<"):
-                    yield pending, resolved
+                    yield pending, resolve(current)
                     pending = None
                 elif pending is not None:
                     require(current == "<built-in>" and not flags,

@@ -38,6 +38,8 @@ def main(argv=None):
     ast.add_argument("--timeout", type=int, default=180)
     ast.add_argument("--evidence", type=Path, action="append", default=[],
                      help="Reference an existing local evidence file in run-record.json")
+    ast.add_argument("--compress-ast", action="store_true",
+                     help="Losslessly compress temporary AST JSON to reduce disk I/O")
     merge = sub.add_parser("ast-merge", help="Validate and merge complete v2 AST runs without executing Clang")
     merge.add_argument("--build", type=Path, required=True)
     merge.add_argument("--run", type=Path, action="append", required=True)
@@ -74,7 +76,8 @@ def main(argv=None):
                                                     timeout=args.timeout, evidence=args.evidence)
             result = extract_ast(build_data, args.output_dir, args.file, args.compiler, args.timeout,
                                  lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True),
-                                 build_input=build_input, evidence=args.evidence)
+                                 build_input=build_input, evidence=args.evidence,
+                                 compress_ast=args.compress_ast)
             if any(e["status"] != "OK" for e in result["entries"]):
                 return 2
         elif args.command == "ast-merge":

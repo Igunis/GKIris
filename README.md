@@ -7,12 +7,15 @@
 | 항목 | 상태 |
 |---|---|
 | Python CLI와 계열별 추출·분석 모델 | 구현됨. 지원 패턴 밖의 경로는 미확인으로 남김 |
-| 전체 `common` 소스 후보 색인 | 이 작업 공간의 `output/phase1/source-index.json` 생성됨. Git 추적 제외 |
-| 최종 `.config` 기록 | `output/phase1/build-unverified.json`에 있음. `BUILD_NOT_VERIFIED` |
-| 기준 빌드와 compilation database | 성공 미확인. `compile_commands.json` 없음 |
-| 전체 Clang AST 확인·최종 분석·독립 검토 | 미완료 |
+| 전체 `common` 소스 후보 색인 | 과거 `output/phase1/source-index.json` 생성 기록. 이번 작업에서는 재생성·재검증하지 않음 |
+| 최종 `.config` 기록 | 성공한 run-003 설정·사본의 현재 해시 일치 확인. [전체 AST 증거](docs/repro/full-gki-ast-20261030.md) |
+| 기준 빌드와 compilation database | run-003 빌드 종료 0 기록 보존. 원본 DB 2,873개·수집 2,867개·생성 C 제외 6개를 현재 입력에서 재계산 |
+| 전체 Clang AST 수집·정식 결합 | run-003 수집 2,867개 모두 OK. 정식 `ast-merge` VALID와 결합 전후 명령·근거 대조 완료([완료 근거](docs/agent-state/recovery.md#완료한-단위와-시험)). 원본 DB 2,873개 중 제외 6개는 유지 |
+| 전체 최종 Analyzer·독립 검토 | 미완료. 옛 `resolve_btfids` 실패 원인과 weak alias·최종 링크 확인도 미완료 |
 
-기준 커널 HEAD는 `6612ef9d0b09420469e261578372ab3cc9aa9cf1`이다. 로컬 커널 수정 13개는 기존 상태 그대로 보존했으며, 빌드 기록에 Git 상태와 diff를 담았다. 색인 파일에는 조사한 소스의 내용 해시가 있다. 같은 커밋만 체크아웃해도 동일한 입력이 되는 것은 아니다.
+전체 AST 결과는 당시 producer 기준이다. 이번 종료 처리 수정으로 과거 실행·해시를 소급 검증한 것은 아니다. 날짜가 명시된 과거 부분 실행·중단 기록은 당시 범위로 읽는다.
+
+기준 커널 HEAD는 `6612ef9d0b09420469e261578372ab3cc9aa9cf1`이다. 초기 문서의 로컬 수정 13개와 과거 실패 로그는 현재 확보하지 못했다. 이번에는 별도 manifest의 깨끗한 기준 트리와 보존된 run-003 입력을 확인했다. 두 환경을 같은 입력으로 간주하지 않는다. 같은 커밋만 체크아웃해도 동일한 입력이 되는 것은 아니다.
 
 ## 저장소 구성
 

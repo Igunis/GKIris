@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import gzip
 from pathlib import Path
 import ijson
 
@@ -57,10 +58,12 @@ def call_facts(body):
     return result
 
 
-def summarize_ast(path: Path, root: Path, translation_unit: str) -> tuple[list, list]:
+def summarize_ast(path: Path, root: Path, translation_unit: str,
+                  directory: Path | None = None) -> tuple[list, list]:
     records, facts, functions = {}, [], []
+    directory = root if directory is None else directory
     current_file = str(root / translation_unit)
-    with path.open("rb") as stream:
+    with (gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb")) as stream:
         for declaration in ijson.items(stream, "inner.item"):
             loc = declaration.get("loc", {})
             loc = loc.get("expansionLoc", loc)
@@ -68,7 +71,9 @@ def summarize_ast(path: Path, root: Path, translation_unit: str) -> tuple[list, 
                 current_file = loc["file"]
             source = Path(current_file)
             if not source.is_absolute():
-                source = root / source
+                # Clang emits relative locations against its execution cwd.
+                # Generated headers there must not borrow a source-tree path.
+                source = directory / source
             try:
                 relative = source.resolve().relative_to(root.resolve()).as_posix()
             except ValueError:

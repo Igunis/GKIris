@@ -100,7 +100,10 @@ class PhysicalLines(unittest.TestCase):
                     rows=Analyzer(idx,build).run()['interfaces']
                     self.assertEqual([r['binding_state'] for r in rows],['EXCLUDED_BY_CONFIG','SOURCE_CANDIDATE'])
                     self.assertEqual([r['registration_state'] for r in rows],['INTERFACE_EXCLUDED','UNKNOWN'])
-                    results.append(rows)
+                    # The source hash is expected to change with comment bytes;
+                    # the semantic interface rows should remain identical.
+                    results.append([{**row, 'source': {key: value for key, value in row['source'].items()
+                                                     if key != 'sha256'}} for row in rows])
             self.assertTrue(all(rows==results[0] for rows in results))
 
     def test_lone_cr_rejected_visibly_without_candidates(self):

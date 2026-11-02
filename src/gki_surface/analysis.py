@@ -22,10 +22,14 @@ def selectors(obj):
 
 class Analyzer:
     def __init__(self, index: dict, build: dict, ast: dict | None = None):
-        if Path(index["source_root"]).resolve() != Path(build["source_root"]).resolve():
+        source_root = Path(index["source_root"]).resolve()
+        if source_root != Path(build["source_root"]).resolve():
             raise ValueError("Source roots do not match")
-        if ast and ast["config_sha256"] != build["config"]["sha256"]:
-            raise ValueError("AST and build config hashes do not match")
+        if ast is not None:
+            if ast.get("config_sha256") != build["config"]["sha256"]:
+                raise ValueError("AST and build config hashes do not match")
+            if not isinstance(ast.get("source_root"), str) or Path(ast["source_root"]).resolve() != source_root:
+                raise ValueError("AST and build source roots do not match")
         self.index, self.build, self.ast = index, build, ast or {}
         self.config = Config(build["config"]["values"], build["config"]["kind"] == "final",
                              {"__KERNEL__": 1, "__aarch64__": 1, "__LP64__": 1, "__BITS_PER_LONG": 64})
@@ -38,9 +42,11 @@ class Analyzer:
         for fn in self.functions.values():
             self.function_names[fn["name"]].append(fn)
         self.commands = defaultdict(list)
+        commands_by_id = defaultdict(list)
         self.file_hashes = {f["path"]: f.get("sha256") for f in index["files"]}
         for command in build["commands"]:
             self.commands[command["file"]].append(command)
+            commands_by_id[command["id"]].append(command)
         self.file_states = {}
         self.current_hashes = {}
         self.include_edges = defaultdict(list)
@@ -57,7 +63,23 @@ class Analyzer:
         self.ast_bindings = defaultdict(list)
         self.ast_stubs = defaultdict(list)
         self.dispatch_cache = {}
-        self.valid_commands = {e["id"] for e in self.ast.get("entries", []) if e["status"] == "OK" and self.file_hashes.get(e["file"]) == e.get("source_sha256")}
+        self.valid_commands = {}
+        entries_by_id = {}
+        for entry in self.ast.get("entries", []):
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or \
+                    type(entry.get("module")) is not bool or not any(
+                all(entry.get(field) == command.get(field)
+                    for field in ("id", "file", "source_sha256", "module"))
+                for command in commands_by_id.get(entry.get("id"), [])
+            ):
+                raise ValueError("AST command metadata does not match the build")
+            previous = entries_by_id.get(entry["id"])
+            if previous is not None and previous != entry:
+                raise ValueError("AST contains conflicting entries for one command")
+            entries_by_id[entry["id"]] = entry
+            if entry.get("status") == "OK" and isinstance(entry.get("source_sha256"), str) and \
+                    self.file_hashes.get(entry["file"]) == entry["source_sha256"]:
+                self.valid_commands[entry["id"]] = entry
         for fact in self.ast.get("facts", []):
             if self.valid_ast(fact):
                 self.ast_bindings[(fact["path"], fact["name"], fact["struct"])].append(fact)
@@ -66,7 +88,20 @@ class Analyzer:
                 self.ast_stubs[(fn["path"], fn["name"])].append(fn)
 
     def valid_ast(self, fact):
-        return fact["command_id"] in self.valid_commands and (not fact.get("source_sha256") or fact["source_sha256"] == self.file_hashes.get(fact["path"]))
+        entry = self.valid_commands.get(fact.get("command_id"))
+        path, source_hash = fact.get("path"), fact.get("source_sha256")
+        if not entry or fact.get("translation_unit") != entry["file"] or \
+                not isinstance(path, str) or not isinstance(source_hash, str) or \
+                source_hash != self.file_hashes.get(path):
+            return False
+        return (self.current_hash(entry["file"]) == entry["source_sha256"]
+                and self.current_hash(path) == source_hash)
+
+    def current_hash(self, path: str) -> str | None:
+        if path not in self.current_hashes:
+            target = Path(self.index["source_root"]) / path
+            self.current_hashes[path] = digest(target) if target.is_file() else None
+        return self.current_hashes[path]
 
     def resolve(self, name: str, path: str, collection: dict, owner=None) -> list[dict]:
         matches = collection.get(name, [])
@@ -92,10 +127,7 @@ class Analyzer:
     def file_state(self, path: str) -> dict:
         if path in self.file_states:
             return self.file_states[path]
-        if path not in self.current_hashes:
-            target = Path(self.index["source_root"]) / path
-            self.current_hashes[path] = digest(target) if target.is_file() else None
-        if self.current_hashes[path] != self.file_hashes.get(path):
+        if self.current_hash(path) != self.file_hashes.get(path):
             result = {"state": "UNKNOWN", "module": None, "reason": "INDEX_SOURCE_MISMATCH",
                       "selection": {"state": "UNKNOWN", "guard": "SOURCE_CHANGED_SINCE_INDEX", "evidence": []}}
             self.file_states[path] = result
@@ -406,7 +438,8 @@ class Analyzer:
                 interfaces.append({"id": identity(obj["id"], field["field"], field["line"]), "family": family,
                     "object": obj["name"], "object_id": obj["id"], "struct": obj["struct"], "operation": field["field"],
                     "handler": handler, "abi": "compat" if "compat" in field["field"] else "native_or_shared",
-                    "source": {"path": obj["path"], "line": field["line"], "origin": obj["origin"]},
+                    "source": {"path": obj["path"], "line": field["line"], "origin": obj["origin"],
+                               "sha256": self.current_hash(obj["path"])},
                     "selectors": selectors(obj),
                     "guard": combined, "configs": sorted(set(re.findall(r"CONFIG_\w+", combined + " " + build_state.get("selection", {}).get("guard", "")))),
                     "build": build_state, "binding_state": binding, "registration_state": registration,

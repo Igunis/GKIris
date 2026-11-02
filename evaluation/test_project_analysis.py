@@ -13,6 +13,7 @@ from evaluation.project_analysis import project, project_one
 GKI_ROOT = Path(os.environ.get(
     "GKI_COMMON_ROOT", Path(__file__).resolve().parents[2] / "environ/android-kernel-gki/common"
 )).resolve()
+SNAPSHOT_HASHES = json.loads(Path(__file__).with_name("source_snapshot.json").read_text(encoding="utf-8"))["sha256"]
 
 
 class ProjectAnalysisTests(unittest.TestCase):
@@ -53,6 +54,18 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(result["source_path_status"], "CREATION_PATH_FOUND")
         self.assertEqual(result["build_status"], "UNKNOWN")
 
+    def test_changed_source_abstains_even_with_old_registration_path(self):
+        item = {"id": "stale", "binding_state": "SOURCE_SNAPSHOT_MISMATCH",
+                "registration_state": "PATH_FOUND", "build": {"state": "COMPILED"},
+                "registration_paths": [{"api": "misc_register", "state": "PATH_FOUND",
+                                        "root_resolved": True}]}
+        result = project_one("case", [item])
+        self.assertEqual({key: result[key] for key in
+                          ("source_presence", "handler_link", "build_status", "source_path_status")},
+                         {"source_presence": "UNKNOWN", "handler_link": "UNKNOWN",
+                          "build_status": "UNKNOWN", "source_path_status": "UNKNOWN"})
+        self.assertEqual(result["reason"], "SOURCE_SNAPSHOT_MISMATCH")
+
     def test_ambiguous_locator_abstains(self):
         result = project_one("case", [{}, {}])
         self.assertEqual(result["source_presence"], "UNKNOWN")
@@ -73,6 +86,28 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertEqual(result["predictions"][0]["source_path_status"], "REGISTRATION_PATH_FOUND")
             self.assertEqual(result["predictions"][0]["handler_link"], "SOURCE_EVIDENCED")
             self.assertEqual(result["predictions"][0]["build_status"], "UNKNOWN")
+
+    def test_review_snapshot_hash_binds_interface_and_syscall_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "analysis.json"
+            path.write_text(json.dumps(self.document(directory, [
+                {"id": "interface", "source": {"path": "a.c", "sha256": "reviewed-a"},
+                 "object": "ops", "operation": "read", "handler": "read_a",
+                 "binding_state": "SOURCE_CANDIDATE", "registration_state": "UNKNOWN"}], [
+                {"id": "syscall", "source": {"path": "table.h", "sha256": "reviewed-table"},
+                 "abi": "compat", "number": 42, "handler_expression": "compat_sys_demo"}])))
+            cases = [
+                {"id": "I", "analysis_locator": {"path": "a.c", "object": "ops",
+                                                "operation": "read", "handler": "read_a"}},
+                {"id": "S", "analysis_locator": {"kind": "syscall", "path": "table.h", "abi": "compat",
+                                                "number": 42, "handler_expression": "compat_sys_demo"}}]
+            matching = project(path, cases, expected_source_hashes={"a.c": "reviewed-a",
+                                                                  "table.h": "reviewed-table"})["predictions"]
+            stale = project(path, cases, expected_source_hashes={"a.c": "changed-a",
+                                                               "table.h": "changed-table"})["predictions"]
+        self.assertEqual([item["source_presence"] for item in matching], ["PRESENT", "PRESENT"])
+        self.assertEqual([item["source_presence"] for item in stale], ["UNKNOWN", "UNKNOWN"])
+        self.assertTrue(all(item["reason"] == "ANALYSIS_SOURCE_HASH_MISMATCH" for item in stale))
 
 
 @unittest.skipUnless(GKI_ROOT.is_dir(), "GKI common source is not installed")
@@ -102,7 +137,7 @@ class RealPilotProjectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "analysis.json"
             path.write_text(json.dumps(analysis), encoding="utf-8")
-            return project(path, cases)["predictions"]
+            return project(path, cases, GKI_ROOT, SNAPSHOT_HASHES)["predictions"]
 
     def test_real_native_and_compat_syscall_locators(self):
         from gki_surface.config import Config
@@ -118,7 +153,7 @@ class RealPilotProjectionTests(unittest.TestCase):
                 "source_root": str(GKI_ROOT), "source_digest": "synthetic-inventory",
                 "config_sha256": "synthetic-config", "build_status": "BUILD_NOT_VERIFIED",
                 "interfaces": [], "syscalls": inventory}), encoding="utf-8")
-            predictions = project(path, cases)["predictions"]
+            predictions = project(path, cases, GKI_ROOT, SNAPSHOT_HASHES)["predictions"]
         self.assertEqual(len(predictions), 2)
         self.assertTrue(all(row["source_presence"] == "PRESENT" for row in predictions))
         self.assertTrue(all(row["handler_link"] == "TABLE_ENTRY_EVIDENCED" for row in predictions))

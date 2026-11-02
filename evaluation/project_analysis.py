@@ -45,7 +45,7 @@ def matches_syscall(syscall: dict, locator: dict) -> bool:
             and syscall.get("handler_expression") == locator["handler_expression"])
 
 
-def project_one(case_id: str, items: list[dict]) -> dict:
+def project_one(case_id: str, items: list[dict], expected_source_hash: str | None = None) -> dict:
     record = {"id": case_id, "match_count": len(items)}
     if not items:
         return {**record, "source_presence": "NOT_FOUND", "handler_link": "UNKNOWN",
@@ -56,6 +56,10 @@ def project_one(case_id: str, items: list[dict]) -> dict:
                 "build_status": "UNKNOWN", "source_path_status": "UNKNOWN",
                 "reason": "AMBIGUOUS_ANALYSIS_LOCATOR"}
     item = items[0]
+    if expected_source_hash is not None and item.get("source", {}).get("sha256") != expected_source_hash:
+        return {**record, "source_presence": "UNKNOWN", "handler_link": "UNKNOWN",
+                "build_status": "UNKNOWN", "source_path_status": "UNKNOWN",
+                "analysis_id": item.get("id"), "reason": "ANALYSIS_SOURCE_HASH_MISMATCH"}
     if "handler_expression" in item:
         return {**record, "source_presence": "PRESENT",
                 "handler_link": "TABLE_ENTRY_EVIDENCED", "build_status": "UNKNOWN",
@@ -64,8 +68,11 @@ def project_one(case_id: str, items: list[dict]) -> dict:
     binding = item.get("binding_state", "UNKNOWN")
     registration = item.get("registration_state", "UNKNOWN")
     if binding == "SOURCE_SNAPSHOT_MISMATCH":
-        link = "UNKNOWN"
-    elif binding in {"NULL", "CLANG_NULL"}:
+        return {**record, "source_presence": "UNKNOWN", "handler_link": "UNKNOWN",
+                "build_status": "UNKNOWN", "source_path_status": "UNKNOWN",
+                "analysis_id": item.get("id"), "raw_binding_state": binding,
+                "raw_registration_state": registration, "reason": "SOURCE_SNAPSHOT_MISMATCH"}
+    if binding in {"NULL", "CLANG_NULL"}:
         link = "NO_HANDLER"
     elif binding in {"SOURCE_CANDIDATE", "CLANG_CONFIRMED", "EXCLUDED_BY_CONFIG"}:
         link = "SOURCE_EVIDENCED"
@@ -88,11 +95,16 @@ def project_one(case_id: str, items: list[dict]) -> dict:
             "raw_registration_state": registration}
 
 
-def project(analysis_path: Path, cases: list[dict], expected_source_root: Path | None = None) -> dict:
+def project(analysis_path: Path, cases: list[dict], expected_source_root: Path | None = None,
+            expected_source_hashes: dict[str, str] | None = None) -> dict:
     metadata = read_metadata(analysis_path)
     if expected_source_root is not None and Path(metadata["source_root"]).resolve() != expected_source_root.resolve():
         raise ValueError("analysis and reviewed source roots differ")
     locators = {case["id"]: case["analysis_locator"] for case in cases}
+    if expected_source_hashes is not None:
+        missing = {locator["path"] for locator in locators.values()} - expected_source_hashes.keys()
+        if missing:
+            raise ValueError(f"review snapshot lacks locator source hashes: {sorted(missing)}")
     lookup: dict[tuple[str, str, str], list[tuple[str, dict]]] = {}
     syscall_lookup: dict[tuple[str, str, int, str], list[tuple[str, dict]]] = {}
     for case_id, locator in locators.items():
@@ -121,12 +133,15 @@ def project(analysis_path: Path, cases: list[dict], expected_source_root: Path |
                         found[case_id].append(syscall)
     # The current importer calls existing artifact files ARTIFACTS_PROVIDED. It
     # does not establish that they, the .config, and compdb are one build.
-    predictions = [project_one(case_id, found[case_id]) for case_id in locators]
+    predictions = [project_one(case_id, found[case_id],
+                               expected_source_hashes[locator["path"]] if expected_source_hashes is not None else None)
+                   for case_id, locator in locators.items()]
     return {"schema": "evaluation-predictions/1", "analysis_path": str(analysis_path.resolve()),
             "analysis_metadata": metadata, "predictions": predictions,
             "limitations": ["Exact locator matching only; unmatched is not source-absence proof",
                             "Registration predictions are source-path evidence, never runtime success",
-                            "Build states are withheld pending a separate same-build attestation"]}
+                            "Build states are withheld pending a separate same-build attestation",
+                            "Source hashes are checked against the review snapshot when provided"]}
 
 
 def main() -> None:
@@ -139,7 +154,8 @@ def main() -> None:
     args = parser.parse_args()
     validate(args.source, args.snapshot, args.cases)
     cases = json.loads(args.cases.read_text(encoding="utf-8"))
-    result = project(args.analysis, cases, args.source)
+    snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
+    result = project(args.analysis, cases, args.source, snapshot["sha256"])
     content = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

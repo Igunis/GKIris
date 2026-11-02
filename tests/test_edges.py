@@ -1,4 +1,5 @@
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -156,6 +157,73 @@ fs_initcall(setup);
             build = import_build(root, root / "config", None, [], "test", capture_git=False)
             with self.assertRaises(ValueError):
                 Analyzer(index, build, {"config_sha256": "wrong"})
+
+    def test_ast_provenance_controls_clang_confirmation(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "driver.c").write_text(BASE)
+            (root / "config").write_text("CONFIG_DEMO=y\n")
+            compdb = root / "compile_commands.json"
+            compdb.write_text(json.dumps([{"directory": str(root), "file": "driver.c",
+                                           "arguments": ["clang", "-c", "driver.c"]}]))
+            index = index_tree(root)
+            build = import_build(root, root / "config", compdb, [], "test", capture_git=False)
+            command = build["commands"][0]
+            entry = {key: command[key] for key in ("id", "file", "source_sha256", "module")}
+            entry["status"] = "OK"
+            fact = {"command_id": command["id"], "translation_unit": "driver.c", "path": "driver.c",
+                    "source_sha256": command["source_sha256"], "name": "ops",
+                    "struct": "file_operations", "bindings": {"unlocked_ioctl": "test_ioctl"}}
+            ast = {"source_root": str(root), "config_sha256": build["config"]["sha256"],
+                   "entries": [entry], "facts": [fact], "functions": []}
+            self.assertEqual(next(i for i in Analyzer(index, build, ast).run()["interfaces"]
+                                  if i["object"] == "ops")["binding_state"], "CLANG_CONFIRMED")
+
+            wrong_root = copy.deepcopy(ast)
+            wrong_root["source_root"] = str(root / "other")
+            with self.assertRaisesRegex(ValueError, "source roots"):
+                Analyzer(index, build, wrong_root)
+            for field, replacement in (("id", "other-command"), ("file", "other.c"),
+                                       ("source_sha256", "different-hash"), ("module", True),
+                                       ("module", 0)):
+                with self.subTest(field=field):
+                    wrong_command = copy.deepcopy(ast)
+                    wrong_command["entries"][0][field] = replacement
+                    with self.assertRaisesRegex(ValueError, "command metadata"):
+                        Analyzer(index, build, wrong_command)
+
+            for field, replacement in (("translation_unit", "other.c"), ("source_sha256", None)):
+                with self.subTest(field=field):
+                    wrong_fact = copy.deepcopy(ast)
+                    wrong_fact["facts"][0][field] = replacement
+                    self.assertEqual(next(i for i in Analyzer(index, build, wrong_fact).run()["interfaces"]
+                                          if i["object"] == "ops")["binding_state"], "SOURCE_CANDIDATE")
+
+    def test_ast_header_fact_rejected_after_header_changes(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "driver.c").write_text("#include \"handler.h\"\n")
+            (root / "handler.h").write_text("static int handler(void) { return 0; }\n")
+            (root / "config").write_text("CONFIG_DEMO=y\n")
+            compdb = root / "compile_commands.json"
+            compdb.write_text(json.dumps([{"directory": str(root), "file": "driver.c",
+                                           "arguments": ["clang", "-c", "driver.c"]}]))
+            index = index_tree(root)
+            build = import_build(root, root / "config", compdb, [], "test", capture_git=False)
+            command = build["commands"][0]
+            entry = {key: command[key] for key in ("id", "file", "source_sha256", "module")}
+            entry["status"] = "OK"
+            fact = {"command_id": command["id"], "translation_unit": "driver.c", "path": "handler.h",
+                    "source_sha256": next(f["sha256"] for f in index["files"] if f["path"] == "handler.h"),
+                    "name": "handler", "trivial_stub": True, "calls": []}
+            ast = {"source_root": str(root), "config_sha256": build["config"]["sha256"],
+                   "entries": [entry], "facts": [], "functions": [fact]}
+            self.assertIn(("handler.h", "handler"), Analyzer(index, build, ast).ast_stubs)
+            (root / "handler.h").write_text("static int handler(void) { return 1; }\n")
+            self.assertNotIn(("handler.h", "handler"), Analyzer(index, build, ast).ast_stubs)
+            (root / "handler.h").write_text("static int handler(void) { return 0; }\n")
+            (root / "driver.c").write_text("#include \"handler.h\"\nint changed;\n")
+            self.assertNotIn(("handler.h", "handler"), Analyzer(index, build, ast).ast_stubs)
 
 
 if __name__ == "__main__":

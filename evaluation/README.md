@@ -35,7 +35,7 @@
   소켓, procfs, sysfs, sysctl, Netlink 및 ARM64 native/AArch32 compat 시스템 콜
   10건. 계획한 9개 계열 모두 최소 1건씩 있지만 최종 보류 표본은 아님.
 - `validate_cases.py`: 소스 파일 해시, 사례 필수 필드, 근거 파일·줄 번호를 확인. 근거의 **의미**가 옳다는 증명은 아님.
-- `project_analysis.py`: 대용량 분석 JSON을 스트리밍하며 `analysis_locator`와 정확히 일치하는 항목을 사례별 예측으로 바꿈.
+- `project_analysis.py`: 대용량 분석 JSON을 스트리밍하며 `analysis_locator`와 정확히 일치하는 항목을 사례별 예측으로 바꿈. 검토 스냅샷과 분석 항목의 소스 파일 해시가 다르거나 없으면 판단을 보류함.
 - `compare.py`: 미확인·판단 보류를 따로 집계하고, 사례 표본의 판정 정확도와 판단 가능 비율을 분리함.
 - `coverage.py`: 계획한 9개 계열의 사례 수와 보류 표본 최소 수를 검사하되 전 커널 재현율로 해석하지 않음.
 - `known_gaps.md`: 개발용 사례에서 드러난 분석기 연결 누락과 오연결 방지 조건.
@@ -65,6 +65,11 @@ PYTHONPATH=src ../.venv/bin/python -m evaluation.coverage \
 보류한다. 시스템 콜은 별도로 ABI·번호·테이블 핸들러 표현식으로 찾으며,
 테이블 엔트리 발견을 최종 구현 확인으로 승격하지 않는다. 아래 명령의
 `pilot` 결과는 도구 동작 시험이며 최종 성능 수치가 아니다.
+투영 시 검토 스냅샷과 분석 결과의 소스 루트 및 사례별 위치 파일 SHA-256을
+대조한다. 해시가 다르거나 이전 형식의 분석 결과에 해시가 없으면 네 판정 축을
+`UNKNOWN`으로 둔다. 색인 이후 소스가 바뀌어 `SOURCE_SNAPSHOT_MISMATCH`가 된
+인터페이스도 오래된 등록 경로를 긍정 근거로 사용하지 않는다. 이 검사는
+사례 위치 파일에 한정되며 관련된 모든 헤더·빌드 입력의 동일성을 대신하지 않는다.
 
 ```sh
 PYTHONPATH=src ../.venv/bin/python -m evaluation.project_analysis \

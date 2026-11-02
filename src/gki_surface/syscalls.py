@@ -1,6 +1,7 @@
 """ABI table inventory with explicit unresolved macro/alias evidence."""
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -82,7 +83,9 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
     for abi, path in tables:
         if not path.is_file():
             continue
-        content = path.read_bytes().decode("utf-8")
+        content_bytes = path.read_bytes()
+        content = content_bytes.decode("utf-8")
+        source_hash = hashlib.sha256(content_bytes).hexdigest()
         guards, numbers = preprocessor_guards(content), {}
         for line, raw in _logical_lines(content):
             define = re.match(r"\s*#define\s+(__NR\w*)\s+(\d+)\s*(?:/\*.*)?$", raw)
@@ -112,7 +115,7 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
             result.append({"id": identity(abi, number, path.name, line), "abi": abi,
                 "number": int(number) if number.isdigit() else numbers.get(number), "number_expression": number,
                 "handler_expression": handler, "entry": entry, "state": state, "guard": guard,
-                "source": {"path": path.relative_to(root).as_posix(), "line": line},
+                "source": {"path": path.relative_to(root).as_posix(), "line": line, "sha256": source_hash},
                 "implementation_candidates": [{"function": f["name"], "source": {"path": f["path"], "line": f["line"]},
                     "guard": f["guard"], "guard_enabled": config.evaluate(f["guard"]),
                     "selection": kbuild.explain(f["path"], config)} for f in implementations.get(handler, [])],

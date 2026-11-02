@@ -8,3 +8,7 @@ Makefile text eol=lf
 *.toml text eol=lf
 *.md text eol=lf
 *.json text eol=lf
+*.sh text eol=lf
+docs/evidence/* text eol=lf
+# Preserve the original bytes referenced by the evidence provenance manifest.
+docs/evidence/phase1-final-20261029/REVIEW_RESULT.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

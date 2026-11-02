@@ -25,6 +25,40 @@ from .rules import CONTAINERS, DRIVER_MACROS, REGISTRATION_MACROS, REGISTRATIONS
 IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 
 
+def cpuregs_definition(all_nodes, data, guards):
+    # shortcut: require the exact local arm64 wrapper; extend only with reviewed definitions.
+    expected = r'''static ssize_t _name##_show(struct kobject *kobj,
+        struct kobj_attribute *attr, char *buf) {
+        struct cpuinfo_arm64 *info = kobj_to_cpuinfo(kobj);
+        if (info->reg_midr)
+            return sprintf(buf, "0x%016llx\n", info->reg_##_field);
+        else return 0;
+    }
+    static struct kobj_attribute cpuregs_attr_##_name = __ATTR_RO(_name)'''
+    definitions = []
+    for node in all_nodes:
+        if node.type in {"preproc_def", "preproc_function_def"}:
+            name = text(node.child_by_field_name("name"), data)
+            if name == "__ATTR_RO":
+                return None
+            if name == "CPUREGS_ATTR_RO":
+                definitions.append(node)
+        elif node.type == "preproc_call" and re.fullmatch(r"#\s*undef", text(node.child_by_field_name("directive"), data)):
+            if re.match(r"\s*(?:CPUREGS_ATTR_RO|__ATTR_RO)\b", text(node.child_by_field_name("argument"), data)):
+                return None
+    if len(definitions) != 1:
+        return None
+    definition = definitions[0]
+    params = text(definition.child_by_field_name("parameters"), data)
+    body = re.sub(r"\\\r?\n", "", text(definition.child_by_field_name("value"), data))
+    tokens = r'"(?:\\.|[^"\\])*"|##|[A-Za-z_]\w*|[0-9]+|[^\s]'
+    if (re.sub(r"\s+", "", params) == "(_name,_field)"
+            and guards[definition.start_point.row] == "1"
+            and re.findall(tokens, body) == re.findall(tokens, expected)):
+        return definition
+    return None
+
+
 def nodes(node):
     stack = [node]
     while stack:
@@ -83,26 +117,72 @@ def node_guard(node, data: bytes, guards: list[str]) -> str:
     return conjunction(*terms)
 
 
+def lexical_code(data: bytes) -> bytes:
+    """Mask comments/literals after splicing, keeping original byte positions."""
+    parts, positions, removed = [], [-1], [0]
+    end = 0
+    splices = list(re.finditer(rb"\\\r?\n", data))
+    for splice in splices:
+        parts.append(data[end:splice.start()])
+        positions.append(splice.start() - removed[-1])
+        removed.append(removed[-1] + len(splice[0]))
+        end = splice.end()
+    parts.append(data[end:])
+    logical = b"".join(parts)
+    masked = bytearray(data)
+    tokens = rb'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?(?:\*/|\Z)|//[^\r\n]*'''
+    for match in re.finditer(tokens, logical, re.S):
+        start = match.start() + removed[bisect_right(positions, match.start()) - 1]
+        stop = match.end() + removed[bisect_right(positions, match.end()) - 1]
+        masked[start:stop] = re.sub(rb"[^\r\n]", b" ", data[start:stop])
+    for splice in splices:
+        masked[splice.start()] = 32
+    return bytes(masked)
+
+
+def macro_arguments(data: bytes, code: bytes, start: int):
+    """Split outer arguments using masked syntax, retaining literal values."""
+    args, depth, begin = [], 0, start
+    tokens = rb'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?(?:\*/|\Z)|//[^\r\n]*'''
+    for pos in range(start, len(code)):
+        c = code[pos]
+        if c == 40:
+            depth += 1
+        elif c == 41 and depth:
+            depth -= 1
+        elif (c == 44 or c == 41) and depth == 0:
+            value = re.sub(rb"\\\r?\n", b"", data[begin:pos])
+            value = re.sub(tokens, lambda m: b" " if m[0].startswith((b"/*", b"//")) else m[0], value, flags=re.S)
+            args.append(value.decode("utf-8", errors="replace").strip())
+            begin = pos + 1
+            if c == 41:
+                return args, pos + 1
+        elif c == 59 and depth == 0:
+            break
+    return None
+
+
 def parse_file(path: str, data: bytes) -> dict:
     parser = Parser(Language(tree_sitter_c.language()))
     decoded = data.decode("utf-8", errors="replace")
+    code = lexical_code(data)
     guards = preprocessor_guards(decoded)
     directive_lines = []
     continuing = False
-    for raw in decoded.splitlines():
+    for raw in decoded.split("\n"):
         directive = continuing or raw.lstrip().startswith("#")
         directive_lines.append(directive)
         continuing = directive and raw.rstrip().endswith("\\")
     # TS-C does not accept every placement of #if inside initializers. Blank
     # only conditional directive lines, retaining byte offsets and ALL branches.
-    lines = data.splitlines(keepends=True)
+    lines = data.split(b"\n")
     continuation = False
     for number, line in enumerate(lines):
         conditional = bool(re.match(rb"\s*#\s*(?:if|ifdef|ifndef|elif|else|endif)\b", line))
         if conditional or continuation:
             continuation = line.rstrip().endswith(b"\\")
             lines[number] = bytes(c if c in (10, 13) else 32 for c in line)
-    normalized = b"".join(lines)
+    normalized = b"\n".join(lines)
     # Kernel storage qualifiers are macros, not C syntax. Preserve offsets.
     normalized = re.sub(rb"\b__(?:ro_after_init|read_mostly|initdata|initconst|exitdata|cacheline_aligned|cacheline_aligned_in_smp)\b",
                         lambda m: b" " * len(m[0]), normalized)
@@ -110,7 +190,10 @@ def parse_file(path: str, data: bytes) -> dict:
     result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
               "diagnostics": [], "syscalls": [], "includes": []}
     function_ranges = []
-    all_nodes = list(nodes(root))
+    modeled_macro_calls = set()
+    # Filtering false evidence does not resolve the underlying TS parse errors.
+    all_nodes = [n for n in nodes(root) if n.type == "ERROR" or code[n.start_byte:n.start_byte + 1] == data[n.start_byte:n.start_byte + 1]]
+    cpuregs = cpuregs_definition(all_nodes, data, guards) if "CPUREGS_ATTR_RO" in decoded else None
     for node in all_nodes:
         if node.type != "function_definition":
             continue
@@ -142,34 +225,36 @@ def parse_file(path: str, data: bytes) -> dict:
 
     # SYSCALL_DEFINE is a macro declaration, so TS may not produce a C
     # function_definition. Keep its lexical body as a source-backed root.
-    for macro in re.finditer(rb"\b((?:COMPAT_)?SYSCALL_DEFINE\d+)\s*\(\s*(\w+)", data):
+    for macro in re.finditer(rb"\b((?:COMPAT_)?SYSCALL_DEFINE\d+)\s*\(\s*(\w+)", code):
+        line = data.count(b"\n", 0, macro.start()) + 1
+        if directive_lines[line - 1]:
+            continue
         open_at = data.find(b"(", macro.start())
         depth, close_at = 0, None
         for at in range(open_at, min(len(data), open_at + 4096)):
-            if data[at] == 40:
+            if code[at] == 40:
                 depth += 1
-            elif data[at] == 41:
+            elif code[at] == 41:
                 depth -= 1
                 if depth == 0:
                     close_at = at
                     break
         if close_at is None:
             continue
-        brace = data.find(b"{", close_at + 1, close_at + 256)
-        if brace < 0 or b";" in data[close_at + 1:brace]:
+        brace = code.find(b"{", close_at + 1, close_at + 256)
+        if brace < 0 or b";" in code[close_at + 1:brace]:
             continue
         depth, end = 0, None
         for at in range(brace, len(data)):
-            if data[at] == 123:
+            if code[at] == 123:
                 depth += 1
-            elif data[at] == 125:
+            elif code[at] == 125:
                 depth -= 1
                 if depth == 0:
                     end = at + 1
                     break
         if end is None:
             continue
-        line = data.count(b"\n", 0, macro.start()) + 1
         name = ("compat_sys_" if macro[1].startswith(b"COMPAT_") else "sys_") + macro[2].decode()
         if any(f["name"] == name and f["line"] == line for f in result["functions"]):
             continue
@@ -254,6 +339,19 @@ def parse_file(path: str, data: bytes) -> dict:
                            "references": references(text(value, data)), "owner": fn["id"] if fn else None,
                            "static": bool(re.search(r"\bstatic\b", text(node, data).split("=", 1)[0])),
                            "origin": "tree_sitter"}
+                    # Model only a scalar kobj_attribute's direct Linux __ATTR_RO initializer.
+                    declaration = item.child_by_field_name("declarator")
+                    attr_ro = re.fullmatch(r"__ATTR_RO\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", text(value, data))
+                    if (struct == "kobj_attribute" and declaration.type == "identifier"
+                            and value.type == "call_expression" and not value.has_error and attr_ro
+                            and not directive_lines[node.start_point.row]):
+                        handler = attr_ro[1] + "_show"
+                        fields.append({"field": "show", "value": handler,
+                                       "line": value.start_point.row + 1,
+                                       "guard": node_guard(value, data, guards)})
+                        obj["references"] = sorted(set(obj["references"]) | {handler})
+                        obj["macro"] = "__ATTR_RO"
+                        modeled_macro_calls.add(value.start_byte)
                     result["objects"].append(obj)
         elif node.type == "call_expression":
             callee = text(node.child_by_field_name("function"), data)
@@ -263,6 +361,35 @@ def parse_file(path: str, data: bytes) -> dict:
             call = {"callee": callee, "args": args, "path": path, "line": node.start_point.row + 1,
                     "offset": node.start_byte, "guard": node_guard(node, data, guards), "owner": fn["id"] if fn else None}
             result["calls"].append(call)
+            if (callee == "CPUREGS_ATTR_RO" and cpuregs is not None and cpuregs.end_byte <= node.start_byte
+                    and len(args) == 2 and all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg) for arg in args)
+                    and node.parent.type == "expression_statement" and not node.parent.has_error
+                    and not directive_lines[node.start_point.row]):
+                name, handler = "cpuregs_attr_" + args[0], args[0] + "_show"
+                line, guard = call["line"], call["guard"]
+                result["objects"].append({"id": identity(path, name, line), "name": name, "base_name": name,
+                    "struct": "kobj_attribute", "path": path, "line": line, "guard": guard,
+                    "fields": [{"field": "show", "value": handler, "line": line, "guard": guard}],
+                    "references": [handler], "owner": call["owner"], "static": True,
+                    "origin": "modeled_macro", "macro": callee})
+                modeled_macro_calls.add(node.start_byte)
+            if (callee == "DEFINE_DEBUGFS_ATTRIBUTE" and len(args) == 4
+                    and node.parent.type == "expression_statement" and not node.parent.has_error
+                    and not directive_lines[node.start_point.row]
+                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", args[0])
+                    and all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*|0", arg) for arg in args[1:3])
+                    and re.fullmatch(r'"(?:[^"\\\r\n]|\\.)*"(?:\s*"(?:[^"\\\r\n]|\\.)*")*', args[3])):
+                name, line, guard = args[0], call["line"], call["guard"]
+                fields = [("owner", "THIS_MODULE"), ("open", name + "_open"),
+                          ("release", "simple_attr_release"), ("read", "debugfs_attr_read"),
+                          ("write", "debugfs_attr_write"), ("llseek", "no_llseek")]
+                # shortcut: model fields only; the open wrapper/get-set call graph remains unresolved.
+                result["objects"].append({"id": identity(path, name, line), "name": name, "base_name": name,
+                    "struct": "file_operations", "path": path, "line": line, "guard": guard,
+                    "fields": [{"field": k, "value": v, "line": line, "guard": guard} for k, v in fields],
+                    "references": sorted(v for _, v in fields), "owner": call["owner"], "static": True,
+                    "origin": "modeled_macro", "macro": callee})
+                modeled_macro_calls.add(node.start_byte)
             if callee in {"proc_create_single", "proc_create_single_data", "single_open"}:
                 show_at = 3 if callee.startswith("proc_create") else 1
                 if len(args) > show_at and re.fullmatch(r"&?\w+", args[show_at]):
@@ -294,41 +421,59 @@ def parse_file(path: str, data: bytes) -> dict:
     # Kernel declaration macros often recover as declarations/ERROR, not calls.
     # Parse their argument lists with TS when possible, and retain explicit failures.
     seen_roots = {(r.get("function", r.get("object")), r["line"]) for r in result["roots"]}
-    for match in re.finditer(r"\b(" + "|".join(sorted(ROOT_MACROS | DRIVER_MACROS)) + r")\s*\(\s*(\w+)\s*\)", decoded):
-        line = decoded.count("\n", 0, match.start()) + 1
-        if (match[2], line) not in seen_roots and not directive_lines[line - 1]:
-            kind = "driver" if match[1] in DRIVER_MACROS else "init"
-            result["roots"].append({"callee": match[1], "kind": kind,
-                                    "object" if kind == "driver" else "function": match[2],
+    for match in re.finditer(rb"\b(" + "|".join(sorted(ROOT_MACROS | DRIVER_MACROS)).encode() + rb")\s*\(\s*(\w+)\s*\)", code):
+        line = data.count(b"\n", 0, match.start()) + 1
+        macro, name = match[1].decode(), match[2].decode()
+        if (name, line) not in seen_roots and not directive_lines[line - 1]:
+            kind = "driver" if macro in DRIVER_MACROS else "init"
+            result["roots"].append({"callee": macro, "kind": kind,
+                                    "object" if kind == "driver" else "function": name,
                                     "path": path, "line": line, "guard": guards[line - 1]})
-    for match in re.finditer(r"\b(module_misc_device|builtin_misc_device|module_driver|builtin_driver)\s*\(\s*(\w+)(?:\s*,\s*(\w+))?", decoded):
-        line = decoded.count("\n", 0, match.start()) + 1
+    for match in re.finditer(rb"\b(module_misc_device|builtin_misc_device|module_driver|builtin_driver)\s*\(\s*(\w+)(?:\s*,\s*(\w+))?", code):
+        line = data.count(b"\n", 0, match.start()) + 1
         if directive_lines[line - 1]:
             continue
-        api = "misc_register" if "misc_device" in match[1] else match[3]
+        macro, name = match[1].decode(), match[2].decode()
+        api = "misc_register" if "misc_device" in macro else (match[3].decode() if match[3] else None)
         if not api:
-            result["diagnostics"].append({"path": path, "line": line, "reason": "REGISTRATION_MACRO_ARGUMENT_UNRESOLVED", "macro": match[1]})
+            result["diagnostics"].append({"path": path, "line": line, "reason": "REGISTRATION_MACRO_ARGUMENT_UNRESOLVED", "macro": macro})
             continue
         if api not in REGISTRATIONS:
-            result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_REGISTRATION_API", "macro": match[1], "api": api})
+            result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_REGISTRATION_API", "macro": macro, "api": api})
             continue
-        synthetic = f"__gki_surface_{match[1]}_{line}"
+        synthetic = f"__gki_surface_{macro}_{line}"
         fn = {"id": identity(path, synthetic, line), "name": synthetic, "path": path, "line": line,
               "guard": guards[line - 1], "params": [], "static": True, "trivial_stub": False,
               "stub_body": None, "returns": [], "origin": "modeled_macro"}
         result["functions"].append(fn)
         result["roots"].append({"kind": "init", "function": synthetic, "path": path,
-                                "line": line, "guard": fn["guard"], "macro": match[1]})
-        result["calls"].append({"callee": api, "args": [match[2]], "path": path, "line": line,
+                                "line": line, "guard": fn["guard"], "macro": macro})
+        result["calls"].append({"callee": api, "args": [name], "path": path, "line": line,
                                 "offset": match.start(), "guard": fn["guard"], "owner": fn["id"],
                                 "origin": "modeled_macro"})
     # Known attribute/fops declaration macros. No guess is made for unknown macros.
-    macros = re.compile(r"\b(DEVICE_ATTR|DRIVER_ATTR|BUS_ATTR|CLASS_ATTR|CONFIGFS_ATTR|DEVICE_ATTR_RO|DEVICE_ATTR_WO|DEVICE_ATTR_RW|DEFINE_SHOW_ATTRIBUTE|DEFINE_PROC_SHOW_ATTRIBUTE)\s*\(([^;]*?)\)\s*;", re.S)
-    for match in macros.finditer(decoded):
-        line = decoded.count("\n", 0, match.start()) + 1
+    macros = re.compile(rb"\b(DEVICE_ATTR|DRIVER_ATTR|BUS_ATTR|CLASS_ATTR|CONFIGFS_ATTR|DEVICE_ATTR_RO|DEVICE_ATTR_WO|DEVICE_ATTR_RW|DEFINE_SHOW_ATTRIBUTE|DEFINE_PROC_SHOW_ATTRIBUTE)\s*\(")
+    for match in macros.finditer(code):
+        line = data.count(b"\n", 0, match.start()) + 1
         if directive_lines[line - 1]:
             continue
-        macro, args = match[1], [v.strip() for v in match[2].split(",")]
+        macro = match[1].decode()
+        parsed = macro_arguments(data, code, match.end())
+        if parsed is None or not re.compile(rb"\s*;").match(code, parsed[1]):
+            continue
+        args = parsed[0]
+        identifier = lambda value: re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value)
+        name_token = lambda value: re.fullmatch(r"[A-Za-z0-9_]+", value)
+        if macro == "CONFIGFS_ATTR":
+            if (len(args) != 2 or (args[0] and not identifier(args[0])) or not name_token(args[1])
+                    or not identifier(args[0] + args[1] + "_show")):
+                continue
+        elif macro in {"DEVICE_ATTR", "DRIVER_ATTR", "BUS_ATTR", "CLASS_ATTR"}:
+            # A prefixed name can paste a pp-number, e.g. dev_attr_84xx_fw_version.
+            if not name_token(args[0]):
+                continue
+        elif not identifier(args[0]):
+            continue
         fields, struct, name = [], "", ""
         if macro.startswith("DEFINE_") and len(args) == 1:
             struct = "proc_ops" if "PROC" in macro else "file_operations"
@@ -351,23 +496,23 @@ def parse_file(path: str, data: bytes) -> dict:
             struct, name = "device_attribute", "dev_attr_" + args[0]
             fields = [(field, args[0] + "_" + field) for field in ("show", "store")
                       if (field == "show" and not macro.endswith("_WO")) or (field == "store" and not macro.endswith("_RO"))]
-        elif len(args) == 4:
+        elif macro in {"DEVICE_ATTR", "DRIVER_ATTR", "BUS_ATTR", "CLASS_ATTR"} and len(args) == 4 and all(args):
             prefix = macro.split("_")[0].lower()
             struct = prefix + "_attribute"
             name = ("dev" if prefix == "device" else prefix) + "_attr_" + args[0]
             fields = [("show", args[2]), ("store", args[3])]
         if struct:
+            modeled_macro_calls.add(match.start())
             result["objects"].append({"id": identity(path, name, line), "name": name, "base_name": name,
                 "struct": struct, "path": path, "line": line, "guard": guards[line - 1],
                 "fields": [{"field": k, "value": v, "line": line, "guard": guards[line - 1]} for k, v in fields],
                 "references": sorted(set(v for _, v in fields)), "owner": None, "static": True,
                 "origin": "modeled_macro", "macro": macro})
-    known_macros = {m[1] for m in macros.finditer(decoded)}
-    for match in re.finditer(r"\b((?:\w+_ATTR\w*|DEFINE_\w*(?:FOPS|ATTRIBUTE)))\s*\(", decoded):
-        if match[1] not in known_macros:
-            line = decoded.count("\n", 0, match.start()) + 1
+    for match in re.finditer(rb"\b((?:\w+_ATTR\w*|DEFINE_\w*(?:FOPS|ATTRIBUTE)))\s*\(", code):
+        if match.start() not in modeled_macro_calls:
+            line = data.count(b"\n", 0, match.start()) + 1
             if not directive_lines[line - 1]:
-                result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_INTERFACE_MACRO", "macro": match[1]})
+                result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_INTERFACE_MACRO", "macro": match[1].decode()})
     return result
 
 
@@ -386,7 +531,7 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
               "source_root": str(root), "architecture": "arm64", "files": [],
               "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
               "diagnostics": [], "syscalls": [], "includes": []}
-    relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE")
+    relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE|\b(?:DEFINE_DEBUGFS_ATTRIBUTE|CPUREGS_ATTR_RO)\b")
     tree_hash = hashlib.sha256()
     count = 0
     include_cache = {}
@@ -435,8 +580,11 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
                 continue
             entry["sha256"] = hashlib.sha256(data).hexdigest()
             tree_hash.update(relative.encode() + b"\0" + entry["sha256"].encode())
+            lone_cr = path.suffix in {".c", ".h"} and re.search(rb"\r(?!\n)", data)
             if entry["scope"] != "TARGET":
                 entry["status"] = "OUT_OF_SCOPE"
+            elif lone_cr:
+                entry["status"], entry["error"] = "PARSE_ERROR", "ValueError: Unsupported lone CR in C source; use LF or CRLF"
             elif path.suffix in {".S", ".s", ".rs"}:
                 entry["status"] = "UNSUPPORTED_LANGUAGE"
             elif path.suffix not in {".c", ".h"}:
@@ -457,10 +605,10 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
                         collect(entry, parse_file(relative, data))
                 except Exception as error:
                     entry["status"], entry["error"] = "PARSE_ERROR", f"{type(error).__name__}: {error}"
-            if entry["scope"] == "TARGET" and path.suffix in {".c", ".h"}:
+            if entry["scope"] == "TARGET" and path.suffix in {".c", ".h"} and not lone_cr:
                 decoded = data.decode("utf-8", errors="replace")
                 line_guards = preprocessor_guards(decoded)
-                for line_number, line in enumerate(decoded.splitlines(), 1):
+                for line_number, line in enumerate(decoded.split("\n"), 1):
                     match = re.match(r'\s*#\s*include\s*([<"])([^>"]+)[>"]', line)
                     if match:
                         options = ([path.parent / match[2]] if match[1] == '"' else []) + [root / "include" / match[2], root / "arch/arm64/include" / match[2]]

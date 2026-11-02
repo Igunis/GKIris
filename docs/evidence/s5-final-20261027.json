@@ -1,0 +1,586 @@
+{
+  "status": "S5_SELF_VERIFIED_PENDING_INDEPENDENT_REVIEW",
+  "kernel_commit": "6612ef9d0b09420469e261578372ab3cc9aa9cf1",
+  "source_variant": "UPSTREAM_COMMIT_WITHOUT_TEAM_LOCAL_CHANGES",
+  "team_local_changes_applied": false,
+  "branch": "sky",
+  "head": "5535ba39d570fed05d0d5f7b635108a5f4cdba67",
+  "source_digest": "ad775a4318d24cfe0c23b53f9f9209e39255e143c358b6262bc3fa7bb6fef3e3",
+  "extractor_digest": "73cefd1efddb8045c2d69f06a41b2a019943a26d987f00fc47b18bc4c322407f",
+  "analyzer_test_fixture_hashes": {
+    "src/gki_surface/analysis.py": "d40fd17c361487a6736a10f802ab04cb56681db421895ccdae8d4d13ec751014",
+    "src/gki_surface/build.py": "e56d1b4a69148a6b9e771026436cd727ddbdcd3bc4c8ed87fd19dfff761088fe",
+    "src/gki_surface/cli.py": "093a2277f04bdd89517655afe2ac3d7a68e027b02de9007e970c1aa54c1d6b4e",
+    "src/gki_surface/config.py": "e3a73b15a16c276c5119b967dedf7bbad68499ca855419298e14ba1b13f0b083",
+    "src/gki_surface/kbuild.py": "2c502c83e5bec207beca2f0b4b1fd73e0c10bc0c9d0a49cc98ed157532ef433f",
+    "src/gki_surface/model.py": "9c73342e6c67a80392e9edf56184274d4c79e488acb0e80ec83c0064e95e59a1",
+    "src/gki_surface/report.py": "5626e464200d70d3fbcca1bc46b673a9b6c47ef888a5d9f7beb3bf3a2424dd40",
+    "src/gki_surface/rules.py": "e2ce69c0a523c773f6414609861e4ba9089fbec33cca8b69ef8f89bd28581681",
+    "src/gki_surface/semantic.py": "38899fd56cbffe920d87c20f04c8c89bfb417ef22d3214c8418d168deecb87c6",
+    "src/gki_surface/source.py": "afa85686714faa6b622ebf7094f769226824df7af713acc4637ba1d3ab0e2981",
+    "src/gki_surface/syscalls.py": "5c19424313014e5aef4e3086ecf27fca02f89715e4b4a9d87bd3b3287296b26b",
+    "src/gki_surface/__init__.py": "86028277fe2a6deaffaf0d77d9d2f1d98f58ab7546c47936a65d07b9028c770e",
+    "tests/test_config_kbuild.py": "c6d9efb8ca1d5dd78f4d22288687579fea01eb541a13428f577393fe68f8f8d0",
+    "tests/test_config_kbuild_regressions.py": "6d346c865464e9b563306abdb1367e7a6c644b2633ce3a04d7adc0cbadd1652e",
+    "tests/test_edges.py": "65309733953c94712a3d45f934e0850c9c9c0b3a406c417897bf1b0edbac9608",
+    "tests/test_real_source.py": "1d558fefec34ce6ccf8a6323391c1fdab3b017e583478ab0144722f1e2fbb0eb",
+    "tests/test_s4_real.py": "9d9ac738a834612a095d6d3aed8150695547a20fb1fadd2be09a276e93616cb4",
+    "tests/test_source_coverage.py": "f291d0b498ce7a20085707b7b1f69e675831b0401a746d15be982c5946eff398",
+    "tests/test_surface.py": "ba4cd6a9116bece157e4c82c65488c2b25027812a2d52c22a758349478136df5",
+    "tests/test_syscall_inventory.py": "22178952dfd3d3a881c87e856a64bf3591a5c6184a9074e7383b99ee70bdae60",
+    "tests/fixtures/mini/config.h": "e417e0b790eb624927869abcdc3e937237ff4770b2500ed7c96be1e3a26073b0",
+    "tests/fixtures/mini/disabled.c": "a4b43bc2bf909b61c8c7ab4584c241f657f94a002888483bdab9618cb88672e4",
+    "tests/fixtures/mini/final.config": "aa8cf0599d20ef0ac6bf234aa45b6a4e87b9f81c8e14f366a67f456feb2015df",
+    "tests/fixtures/mini/interfaces.c": "34ccd4c59bed098fbc47cd9bed44041120862eefd9015b79ffde268928a4a95b",
+    "tests/fixtures/mini/interfaces.h": "e78160d921e2330a5412096febf6d9732df49b77257f15cce25061ae40948c45",
+    "tests/fixtures/mini/Makefile": "020d9dbcfe2fa90e2c1a9b8bbd01d27e39f86813ce0ea77b7157199807bf8724"
+  },
+  "files": {
+    "total": 61721,
+    "status": {
+      "BUILD_OR_ABI_METADATA": 3547,
+      "NO_MODELED_INTERFACE_PATTERN": 29670,
+      "OUT_OF_SCOPE": 15174,
+      "PARSED": 2703,
+      "PARSED_WITH_ERRORS": 10509,
+      "PARSE_ERROR": 0,
+      "READ_ERROR": 0,
+      "UNSUPPORTED_LANGUAGE": 118
+    },
+    "scope": {
+      "TARGET": 46547,
+      "HOST_TOOL_DOCUMENTATION_OR_SAMPLE": 4086,
+      "OTHER_ARCHITECTURE": 11088
+    },
+    "scope_status": {
+      "TARGET": {
+        "PARSED": 2703,
+        "PARSED_WITH_ERRORS": 10509,
+        "READ_ERROR": 0,
+        "PARSE_ERROR": 0,
+        "UNSUPPORTED_LANGUAGE": 118,
+        "OUT_OF_SCOPE": 0,
+        "BUILD_OR_ABI_METADATA": 3547,
+        "NO_MODELED_INTERFACE_PATTERN": 29670
+      },
+      "HOST_TOOL_DOCUMENTATION_OR_SAMPLE": {
+        "PARSED": 0,
+        "PARSED_WITH_ERRORS": 0,
+        "READ_ERROR": 0,
+        "PARSE_ERROR": 0,
+        "UNSUPPORTED_LANGUAGE": 0,
+        "OUT_OF_SCOPE": 4086,
+        "BUILD_OR_ABI_METADATA": 0,
+        "NO_MODELED_INTERFACE_PATTERN": 0
+      },
+      "OTHER_ARCHITECTURE": {
+        "PARSED": 0,
+        "PARSED_WITH_ERRORS": 0,
+        "READ_ERROR": 0,
+        "PARSE_ERROR": 0,
+        "UNSUPPORTED_LANGUAGE": 0,
+        "OUT_OF_SCOPE": 11088,
+        "BUILD_OR_ABI_METADATA": 0,
+        "NO_MODELED_INTERFACE_PATTERN": 0
+      }
+    }
+  },
+  "records": {
+    "assignments": 1148751,
+    "calls": 2214547,
+    "diagnostics": 169914,
+    "files": 61721,
+    "functions": 304022,
+    "includes": 257050,
+    "layouts": 23883,
+    "objects": 402588,
+    "roots": 10377,
+    "syscalls": 544
+  },
+  "objects_by_family": {
+    "UNMODELED_STRUCT": 391128,
+    "block": 51,
+    "configfs": 543,
+    "file": 2580,
+    "filesystem": 118,
+    "netlink": 654,
+    "procfs": 118,
+    "seq": 1197,
+    "socket": 82,
+    "socket_family": 41,
+    "socket_protocol": 83,
+    "sysctl": 1091,
+    "sysfs": 4902
+  },
+  "operation_fields_by_family": {
+    "block": 134,
+    "configfs": 763,
+    "file": 9322,
+    "filesystem": 222,
+    "netlink": 919,
+    "procfs": 514,
+    "seq": 2147,
+    "socket": 1163,
+    "socket_family": 41,
+    "socket_protocol": 187,
+    "sysctl": 832,
+    "sysfs": 6625
+  },
+  "supported_operation_fields": 22869,
+  "registration_call_records": 6191,
+  "diagnostics": {
+    "C_SYNTAX_UNRESOLVED": {
+      "records": 99250,
+      "files": 10430
+    },
+    "POSITIONAL_LAYOUT_UNRESOLVED": {
+      "records": 60023,
+      "files": 3390
+    },
+    "UNMODELED_INTERFACE_MACRO": {
+      "records": 10625,
+      "files": 869
+    },
+    "UNMODELED_REGISTRATION_API": {
+      "records": 16,
+      "files": 16
+    }
+  },
+  "roots_by_kind": {
+    "init": 4581,
+    "syscall": 570,
+    "driver": 5226
+  },
+  "full_comparison": {
+    "changes": {
+      "assignments": {
+        "removed": 996,
+        "added": 996
+      },
+      "calls": {
+        "removed": 1449,
+        "added": 1449
+      },
+      "functions": {
+        "removed": 190,
+        "added": 190
+      },
+      "includes": {
+        "removed": 159,
+        "added": 159
+      },
+      "objects": {
+        "removed": 112,
+        "added": 112
+      },
+      "roots": {
+        "removed": 1,
+        "added": 1
+      },
+      "syscalls": {},
+      "diagnostics": {},
+      "layouts": {},
+      "files": {}
+    },
+    "changed_files": 120,
+    "all_record_kinds_compared": true,
+    "duplicates_preserved": true,
+    "source_inventory_equal": true,
+    "exact_old_new_replay": true,
+    "explanation": "Reviewed S3 preprocessor comment/splice/include-guard fixes; exact replay of both approved versions on each changed source file.",
+    "guard_fields_only": {
+      "result": "PASS",
+      "changed_files": 120,
+      "changed_record_occurrences": {
+        "assignments": 996,
+        "calls": 1449,
+        "functions": 190,
+        "objects": 112,
+        "includes": 159,
+        "roots": 1
+      },
+      "total_changed_record_occurrences": 2907,
+      "only_guard_fields_changed": true,
+      "all_other_fields_and_nested_order_and_multiplicity_preserved": true,
+      "explanation": "Ignoring only dict keys named guard makes every changed per-file/kind multiset identical. Semantic replay separately verifies both guard versions."
+    },
+    "semantic_scope": {
+      "changed_files": 120,
+      "parsed_cache_replayed": 89,
+      "includes_only_files": [
+        "arch/arm64/include/asm/asm-bug.h",
+        "arch/arm64/include/asm/assembler.h",
+        "drivers/bluetooth/btbcm.c",
+        "drivers/gpu/drm/i915/display/intel_vbt_defs.h",
+        "drivers/infiniband/hw/cxgb4/t4.h",
+        "drivers/media/pci/zoran/zoran.h",
+        "drivers/message/fusion/mptbase.h",
+        "drivers/mtd/devices/docg3.h",
+        "drivers/net/ethernet/chelsio/cxgb/common.h",
+        "drivers/scsi/ips.h",
+        "drivers/scsi/pm8001/pm80xx_hwi.h",
+        "drivers/staging/media/atomisp/pci/ia_css_isp_configs.h",
+        "drivers/staging/media/atomisp/pci/ia_css_isp_states.h",
+        "drivers/xen/xen-pciback/pciback.h",
+        "fs/jffs2/compr_zlib.c",
+        "fs/smb/client/cifs_fs_sb.h",
+        "include/linux/cb710.h",
+        "include/linux/io-mapping.h",
+        "include/linux/zstd_lib.h",
+        "include/net/netns/ipv6.h",
+        "lib/zstd/common/fse.h",
+        "lib/zstd/common/huf.h",
+        "lib/zstd/common/zstd_deps.h",
+        "mm/damon/dbgfs-test.h",
+        "mm/damon/vaddr-test.h",
+        "net/l2tp/l2tp_core.h",
+        "net/netfilter/ipset/ip_set_hash_gen.h",
+        "net/tipc/crypto.h",
+        "net/tipc/udp_media.h",
+        "security/integrity/platform_certs/keyring_handler.h",
+        "sound/oss/dmasound/dmasound.h"
+      ],
+      "clarification": "semantic_verification old_new_reparse_and_full_records_match includes direct include/guard replay for files outside the parse prefilter; parse_file/cache replay applies only to the listed cache count."
+    },
+    "baseline_sha256": "c3947e6569b235146b49da88122bb5554c2926f65782216b155e0efd69c45c59"
+  },
+  "abi": {
+    "result": "PASS",
+    "config_kind": "fragment",
+    "full_function_records": 304022,
+    "matching_function_records": 489,
+    "same_name_multiplicity_preserved": true,
+    "cases": {
+      "y": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "native_nonexcluded": 306,
+        "native_excluded": 21,
+        "compat_states": {
+          "IMPLEMENTATION_UNVERIFIED": 399,
+          "UNIMPLEMENTED_ENTRY": 49
+        },
+        "compat_unresolved": 0,
+        "declaration_fields_identical": true,
+        "previous_implementation_candidates_preserved": true,
+        "implementation_candidates_before": 146,
+        "implementation_candidates_after": 746,
+        "result_path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_y.json",
+        "config_sha256": "4b0f1e39ee330fef498038334e066f3d4f4ea2bd1b6a0c522eb54ce7f1482d8f"
+      },
+      "n": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "native_nonexcluded": 306,
+        "native_excluded": 21,
+        "compat_states": {
+          "EXCLUDED_BY_CONFIG": 448
+        },
+        "compat_unresolved": 0,
+        "declaration_fields_identical": true,
+        "previous_implementation_candidates_preserved": true,
+        "implementation_candidates_before": 146,
+        "implementation_candidates_after": 746,
+        "result_path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_n.json",
+        "config_sha256": "adea3910ece238d71b60a688c0714db495647b50bf18067fc0eef81d9f3ad1bb"
+      },
+      "missing": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "native_nonexcluded": 306,
+        "native_excluded": 21,
+        "compat_states": {
+          "IMPLEMENTATION_UNVERIFIED": 399,
+          "UNIMPLEMENTED_ENTRY": 49
+        },
+        "compat_unresolved": 448,
+        "declaration_fields_identical": true,
+        "previous_implementation_candidates_preserved": true,
+        "implementation_candidates_before": 146,
+        "implementation_candidates_after": 746,
+        "result_path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_missing.json",
+        "config_sha256": "37215b9e3281023e436bb9669005e24ade3f5f2e7b66fdc104f13999f4af77ff"
+      }
+    },
+    "changes_path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_implementation_changes.json",
+    "full_function_input": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_function_input.json"
+  },
+  "samples": {
+    "result": "PASS",
+    "manual_samples": 23,
+    "family_targets": 7,
+    "partial_files": 11,
+    "dynamic_cases": 2,
+    "whole_graph_executed": false
+  },
+  "reused_105_test_evidence": {
+    "batch_s4_remaining_fix_review/verification.json": "5d2d774f96a7f7801da428afedf45a2708239b4c926f824e6e968b3cb14d59ad",
+    "batch_s4_remaining_fix_review/current_tests.json": "9df0edb317a5a84446f93b411176d56a00ebfbb1fdad055a9005d59b5a052659",
+    "batch_s4_remaining_fix_review/FEEDBACK.txt": "0926e94e37927864123af8cf70a5c1b3f9171a64dc199f0a9764a3c54a731cf4",
+    "batch_s4_remaining_fix/suite.json": "e765ba703fb85ade35381cddb360dda0a8c48837f9be782bab958cf227f7a846",
+    "batch_s4_remaining_fix/edges_after.json": "3f755ca23580cf0dcd5514a59e859f1228d3aba0a869a77d43f42c08aeb85be8"
+  },
+  "fresh_sharing": {
+    "install": true,
+    "cli_commands": 16,
+    "candidates": {
+      "base": 21,
+      "file_on": 21,
+      "callback_on": 21
+    },
+    "all_interface_fields_and_summary_equal_prior_demo": true,
+    "environment": {
+      "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+      "executable": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/bin/python",
+      "prefix": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv",
+      "versions": {
+        "gki-surface": "0.1.0",
+        "tree-sitter": "0.25.2",
+        "tree-sitter-c": "0.24.1",
+        "ijson": "3.4.0.post0",
+        "pip": "24.0"
+      },
+      "imports": {
+        "gki_surface.source": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/lib/python3.12/site-packages/gki_surface/source.py",
+        "gki_surface.syscalls": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/lib/python3.12/site-packages/gki_surface/syscalls.py",
+        "tree_sitter": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/lib/python3.12/site-packages/tree_sitter/__init__.py",
+        "tree_sitter_c": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/lib/python3.12/site-packages/tree_sitter_c/__init__.py",
+        "ijson": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/lib/python3.12/site-packages/ijson/__init__.py"
+      }
+    },
+    "local_only": true
+  },
+  "public_summary_check": {
+    "result": "PASS",
+    "compared_fields": [
+      "metadata",
+      "files",
+      "records",
+      "objects_by_struct",
+      "objects_by_family",
+      "supported_operation_fields",
+      "operation_fields_by_struct",
+      "operation_fields_by_family",
+      "registration_api_calls",
+      "registration_call_records",
+      "diagnostics",
+      "roots_by_kind",
+      "zero_object_files",
+      "zero_supported_operation_files"
+    ],
+    "whole_index_read_only": true,
+    "output": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/public-summary.json",
+    "sha256": "fd18427276c1031963968db2bcaa066aa19b586bd30844a6c7d44c8c63352759",
+    "existing_output_refused": true,
+    "refusal_exit_code": 1,
+    "new_venv_used": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sharing-venv/bin/python",
+    "script_sha256": "71b7be5b7f73fbbef71928c5d84bb46950d641b745a96a532f23a1442c808916"
+  },
+  "large_artifacts": {
+    "abi_function_input.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_function_input.json",
+      "bytes": 169968,
+      "sha256": "1ffa9693886a15adab73d73a46db6adbfba7930b4d05f328157ba84c1aff4f4f",
+      "local_only": true
+    },
+    "abi_implementation_changes.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_implementation_changes.json",
+      "bytes": 18863556,
+      "sha256": "d6ec036d1b6bc74efb91906a73a12d1a6160a8a23944835d496bf2c0c7f2061a",
+      "local_only": true
+    },
+    "abi_missing.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_missing.json",
+      "bytes": 7455508,
+      "sha256": "eec7596a6c9e545e648926f9390ac4794a975361d4f5bbfdae7283426ecc25b1",
+      "local_only": true
+    },
+    "abi_n.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_n.json",
+      "bytes": 7420503,
+      "sha256": "94a9d1340f152ae96ed864b2cd201cfa7a15f1f07dc113dd468eddedff8777c6",
+      "local_only": true
+    },
+    "abi_y.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/abi_y.json",
+      "bytes": 7423279,
+      "sha256": "02506eb76cbcd70bd348dc80791ccdb2c50147d1b0f525a3662942a9b0628823",
+      "local_only": true
+    },
+    "aggregation_selfcheck.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/aggregation_selfcheck.json",
+      "bytes": 176,
+      "sha256": "5bac44beb123629817c214e300eaf603039c2351b812a89e37e5726d4d639d55",
+      "local_only": true
+    },
+    "before_tracked.stdout.log": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/before_tracked.stdout.log",
+      "bytes": 3021523,
+      "sha256": "12aa4a1a7b26460f60872457c69d16fc933eb29ffefedbc9f94dfe7499bb254b",
+      "local_only": true
+    },
+    "chosen_layouts.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/chosen_layouts.json",
+      "bytes": 3502630,
+      "sha256": "a212d9a951f6e9004d38389ddf47697dcd140d2ec6ee7bbfa63cf759d804f344",
+      "local_only": true
+    },
+    "coverage.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/coverage.json",
+      "bytes": 653040,
+      "sha256": "d4d71e55c82b6c64a1a43987dd409af46025d4c7d84c5caae65acb5b4574e127",
+      "local_only": true
+    },
+    "files_summary.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/files_summary.json",
+      "bytes": 12961589,
+      "sha256": "0603f0cefd2805abc5168006cc1db6e5e3b9e7885ade14e6eb54866bf201bf23",
+      "local_only": true
+    },
+    "functions_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/functions_latest.jsonl",
+      "bytes": 100401316,
+      "sha256": "150cc2a17b097431c65ae9b3d5b2fa59a19e48d53b6e923b78ade21782e7b5c2",
+      "local_only": true
+    },
+    "guard_source_changes.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/guard_source_changes.jsonl",
+      "bytes": 2760333,
+      "sha256": "319708acedf27b220129107151f2481385a705dfc04b28e2be31327bc78fadb8",
+      "local_only": true
+    },
+    "index_exit.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/index_exit.json",
+      "bytes": 85,
+      "sha256": "30a933b1db6447381d8a183f3cb4d96887fca8cd0405e8cc620c21b22ec79aa5",
+      "local_only": true
+    },
+    "input_manifest.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/input_manifest.json",
+      "bytes": 159,
+      "sha256": "6eca553746792efd91e63fb941037899dd82ccfc484334b716ba4f66a67cfb68",
+      "local_only": true
+    },
+    "paired_field_changes.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/paired_field_changes.json",
+      "bytes": 655016,
+      "sha256": "097c80b25d96f971c125e6bc431838c162b1d2e43da1d07f0852891ce5325195",
+      "local_only": true
+    },
+    "public-summary.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/public-summary.json",
+      "bytes": 649945,
+      "sha256": "fd18427276c1031963968db2bcaa066aa19b586bd30844a6c7d44c8c63352759",
+      "local_only": true
+    },
+    "record-comparison.sqlite": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/record-comparison.sqlite",
+      "bytes": 471281664,
+      "sha256": "61fc5e09d9506a66e333927ade2d088bf543aa112eb65afb1585172c7f61c8f6",
+      "local_only": true
+    },
+    "record_changes.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/record_changes.jsonl",
+      "bytes": 2243108,
+      "sha256": "40713c4061fb07dcb58d978b39ea0c420ae2c3d21e8aeafda0ee9815bf1a8b63",
+      "local_only": true
+    },
+    "registration_calls.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/registration_calls.jsonl",
+      "bytes": 2019904,
+      "sha256": "d7be466242b9a2db5926b15b81035d65c6f89885c1634a9cfdfe0f3b9f73da6c",
+      "local_only": true
+    },
+    "sample_pool.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/sample_pool.json",
+      "bytes": 11062,
+      "sha256": "f43ca489c9c60dfc839cee51260949cd91c818ce747bbdc832b71fe7b7f7c7e6",
+      "local_only": true
+    },
+    "source-cache.sqlite": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/source-cache.sqlite",
+      "bytes": 157368320,
+      "sha256": "f04ccb2ecdf20483ec1cc0791070bc98f3b9236e22a725006ddb59b05e27a5f3",
+      "local_only": true
+    },
+    "source-index.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/source-index.json",
+      "bytes": 967869217,
+      "sha256": "9bd8f909b9d353fd116220e29c1b804b6bdd2ea84d8f230779958c0770918899",
+      "local_only": true
+    },
+    "survey_after.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/survey_after.json",
+      "bytes": 6794322,
+      "sha256": "6aa283b92e628d2424df953b228b5973e9df5b1a2b2f08d2f819f2417714ff2e",
+      "local_only": true
+    },
+    "survey_before.json": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/survey_before.json",
+      "bytes": 6794322,
+      "sha256": "6aa283b92e628d2424df953b228b5973e9df5b1a2b2f08d2f819f2417714ff2e",
+      "local_only": true
+    },
+    "syscall_roots_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/syscall_roots_latest.jsonl",
+      "bytes": 67491,
+      "sha256": "a57f6d627efbd3773d79197d5b56b6221c72f78cc7464d2ff0c806dbe45a13ae",
+      "local_only": true
+    },
+    "syscalls_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-final-s5-6612ef9d0b09/syscalls_latest.jsonl",
+      "bytes": 165663,
+      "sha256": "11cf8a1ebe266e11b834b1892f57bf466ddf982a7138e35cba8614f5ca3ab278",
+      "local_only": true
+    }
+  },
+  "diagnostic_examples": {
+    "C_SYNTAX_UNRESOLVED": {
+      "record": {
+        "excerpt": "u32",
+        "line": 30,
+        "path": "arch/arm64/crypto/aes-ce-ccm-glue.c",
+        "reason": "C_SYNTAX_UNRESOLVED"
+      },
+      "sha256": "63e942e3ee812cadbf33db3cb257a2a6378ba9a7dfb95afefe82b3817027e528"
+    },
+    "UNMODELED_INTERFACE_MACRO": {
+      "record": {
+        "line": 284,
+        "macro": "MAIR_ATTRIDX",
+        "path": "arch/arm64/kernel/mte.c",
+        "reason": "UNMODELED_INTERFACE_MACRO"
+      },
+      "sha256": "421f566717ecc2167a871214f7cc0eec4fc6302084e4e5464e53b9f3f10788a4"
+    },
+    "UNMODELED_REGISTRATION_API": {
+      "record": {
+        "api": "acpi_button_register_driver",
+        "line": 669,
+        "macro": "module_driver",
+        "path": "drivers/acpi/button.c",
+        "reason": "UNMODELED_REGISTRATION_API"
+      },
+      "sha256": "caa1151c67bec6c2e589c0a4f755f12358b458e7037442c8b8a4915b69523650"
+    },
+    "POSITIONAL_LAYOUT_UNRESOLVED": {
+      "record": {
+        "line": 174,
+        "object": "ftr_id_aa64isar0",
+        "path": "arch/arm64/kernel/cpufeature.c",
+        "reason": "POSITIONAL_LAYOUT_UNRESOLVED",
+        "struct": "arm64_ftr_bits"
+      },
+      "sha256": "41f770567eb6e682d40ec5675c4f2291b6afd2801cfe0bcc6ae290312bdb307f"
+    }
+  },
+  "no_kernel_build": true,
+  "no_full_ast": true,
+  "no_whole_registration_graph": true,
+  "commit": false,
+  "push": false,
+  "team_received": false
+}

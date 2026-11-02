@@ -1,0 +1,299 @@
+{
+  "status": "SELF_VERIFIED_AWAITING_INDEPENDENT_REVIEW",
+  "date": "2026-10-28",
+  "input": {
+    "architecture": "arm64",
+    "extractor_digest": "a68889537209b7e8691264a2081f3563913235965c866da0eb66ccf92aaa87fd",
+    "kind": "index",
+    "rule_version": "android14-6.1/1",
+    "schema": "gki-surface/1",
+    "source_digest": "ad775a4318d24cfe0c23b53f9f9209e39255e143c358b6262bc3fa7bb6fef3e3",
+    "source_root": "/home/sky/android-kernel/readme-common-6612ef9d0b09"
+  },
+  "team_local_modifications_applied": false,
+  "tests": {
+    "PASS": 122,
+    "FAIL": 0,
+    "ERROR": 0,
+    "SKIP": 0
+  },
+  "code_hashes": {
+    "src/gki_surface/analysis.py": "d40fd17c361487a6736a10f802ab04cb56681db421895ccdae8d4d13ec751014",
+    "src/gki_surface/build.py": "e56d1b4a69148a6b9e771026436cd727ddbdcd3bc4c8ed87fd19dfff761088fe",
+    "src/gki_surface/cli.py": "093a2277f04bdd89517655afe2ac3d7a68e027b02de9007e970c1aa54c1d6b4e",
+    "src/gki_surface/config.py": "6fdb89cebe684082e52e74c79a17e47f27c4c34cb5d6b1da391ec6e4e81d6525",
+    "src/gki_surface/kbuild.py": "2c502c83e5bec207beca2f0b4b1fd73e0c10bc0c9d0a49cc98ed157532ef433f",
+    "src/gki_surface/model.py": "9c73342e6c67a80392e9edf56184274d4c79e488acb0e80ec83c0064e95e59a1",
+    "src/gki_surface/report.py": "5626e464200d70d3fbcca1bc46b673a9b6c47ef888a5d9f7beb3bf3a2424dd40",
+    "src/gki_surface/rules.py": "e2ce69c0a523c773f6414609861e4ba9089fbec33cca8b69ef8f89bd28581681",
+    "src/gki_surface/semantic.py": "38899fd56cbffe920d87c20f04c8c89bfb417ef22d3214c8418d168deecb87c6",
+    "src/gki_surface/source.py": "bc2a26ef3bee6c22489f35f5394b7c1046d791b22cd6ab9a683d59fbfeb8def5",
+    "src/gki_surface/syscalls.py": "5c19424313014e5aef4e3086ecf27fca02f89715e4b4a9d87bd3b3287296b26b",
+    "src/gki_surface/__init__.py": "86028277fe2a6deaffaf0d77d9d2f1d98f58ab7546c47936a65d07b9028c770e",
+    "tests/test_config_kbuild.py": "c6d9efb8ca1d5dd78f4d22288687579fea01eb541a13428f577393fe68f8f8d0",
+    "tests/test_config_kbuild_regressions.py": "6d346c865464e9b563306abdb1367e7a6c644b2633ce3a04d7adc0cbadd1652e",
+    "tests/test_edges.py": "65309733953c94712a3d45f934e0850c9c9c0b3a406c417897bf1b0edbac9608",
+    "tests/test_overall_regressions.py": "afb588fc3e36a12b7377d55a59168a75173306d530a1409f8b36cb25900f334b",
+    "tests/test_real_source.py": "1d558fefec34ce6ccf8a6323391c1fdab3b017e583478ab0144722f1e2fbb0eb",
+    "tests/test_s4_real.py": "9d9ac738a834612a095d6d3aed8150695547a20fb1fadd2be09a276e93616cb4",
+    "tests/test_source_coverage.py": "f291d0b498ce7a20085707b7b1f69e675831b0401a746d15be982c5946eff398",
+    "tests/test_surface.py": "ba4cd6a9116bece157e4c82c65488c2b25027812a2d52c22a758349478136df5",
+    "tests/test_syscall_inventory.py": "22178952dfd3d3a881c87e856a64bf3591a5c6184a9074e7383b99ee70bdae60",
+    "tests/fixtures/mini/config.h": "e417e0b790eb624927869abcdc3e937237ff4770b2500ed7c96be1e3a26073b0",
+    "tests/fixtures/mini/disabled.c": "a4b43bc2bf909b61c8c7ab4584c241f657f94a002888483bdab9618cb88672e4",
+    "tests/fixtures/mini/final.config": "aa8cf0599d20ef0ac6bf234aa45b6a4e87b9f81c8e14f366a67f456feb2015df",
+    "tests/fixtures/mini/interfaces.c": "34ccd4c59bed098fbc47cd9bed44041120862eefd9015b79ffde268928a4a95b",
+    "tests/fixtures/mini/interfaces.h": "e78160d921e2330a5412096febf6d9732df49b77257f15cce25061ae40948c45",
+    "tests/fixtures/mini/Makefile": "020d9dbcfe2fa90e2c1a9b8bbd01d27e39f86813ce0ea77b7157199807bf8724"
+  },
+  "counts": {
+    "assignments": 1148743,
+    "calls": 2213556,
+    "diagnostics": 169895,
+    "files": 61721,
+    "functions": 304021,
+    "includes": 257050,
+    "layouts": 23883,
+    "objects": 402585,
+    "roots": 10372,
+    "syscalls": 544
+  },
+  "supported_operation_fields": 22863,
+  "comparison": {
+    "changes": {
+      "assignments": {
+        "removed": 8
+      },
+      "calls": {
+        "removed": 991
+      },
+      "diagnostics": {
+        "removed": 19
+      },
+      "files": {
+        "removed": 4,
+        "added": 4
+      },
+      "functions": {
+        "removed": 1
+      },
+      "objects": {
+        "removed": 3
+      },
+      "roots": {
+        "removed": 5
+      },
+      "syscalls": {},
+      "layouts": {},
+      "includes": {}
+    },
+    "same_inputs": true,
+    "conservation": true
+  },
+  "changed_sources": 242,
+  "semantic": {
+    "result": "PASS",
+    "reason_counts": {
+      "COMMENT_OR_LITERAL_STARTED_SYNTAX_EVIDENCE": 999,
+      "COMMENT_OR_LITERAL_MACRO": 26,
+      "FILE_OBJECT_COUNT_AFTER_COMMENT_OBJECT_REMOVAL": 3,
+      "FILE_STATUS_AFTER_COMMENT_DIAGNOSTIC_REMOVAL": 1,
+      "ENTIRE_LINE_COMMENT_OR_LITERAL": 2
+    },
+    "unexplained": 0,
+    "changed_files": 242,
+    "ledger": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/semantic_ledger.json",
+    "unexplained_path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/unexplained_changes.json",
+    "limits": "Explains syntax evidence changes; does not measure final-config active interfaces or runtime registration."
+  },
+  "abi": {
+    "result": "PASS",
+    "total_function_records": 304021,
+    "matched_function_records": 489,
+    "same_name_multiplicities_checked": true,
+    "cases": {
+      "y": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "implementation_occurrences": 746,
+        "previous_implementation_occurrences": 746,
+        "all_fields_identical": true,
+        "states": {
+          "IMPLEMENTATION_UNVERIFIED": 704,
+          "UNIMPLEMENTED_ENTRY": 50,
+          "EXCLUDED_BY_CONFIG": 21
+        },
+        "compat_unresolved": 0
+      },
+      "n": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "implementation_occurrences": 746,
+        "previous_implementation_occurrences": 746,
+        "all_fields_identical": true,
+        "states": {
+          "IMPLEMENTATION_UNVERIFIED": 305,
+          "UNIMPLEMENTED_ENTRY": 1,
+          "EXCLUDED_BY_CONFIG": 469
+        },
+        "compat_unresolved": 0
+      },
+      "missing": {
+        "declarations": 775,
+        "native": 327,
+        "compat": 448,
+        "implementation_occurrences": 746,
+        "previous_implementation_occurrences": 746,
+        "all_fields_identical": true,
+        "states": {
+          "IMPLEMENTATION_UNVERIFIED": 704,
+          "UNIMPLEMENTED_ENTRY": 50,
+          "EXCLUDED_BY_CONFIG": 21
+        },
+        "compat_unresolved": 448
+      }
+    },
+    "changes_path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_changes.json",
+    "difference_count": 0
+  },
+  "large_artifacts": {
+    "abi_changes.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_changes.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "abi_function_input.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_function_input.json",
+      "bytes": 169968,
+      "sha256": "1ffa9693886a15adab73d73a46db6adbfba7930b4d05f328157ba84c1aff4f4f"
+    },
+    "abi_missing.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_missing.json",
+      "bytes": 7455508,
+      "sha256": "eec7596a6c9e545e648926f9390ac4794a975361d4f5bbfdae7283426ecc25b1"
+    },
+    "abi_n.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_n.json",
+      "bytes": 7420503,
+      "sha256": "94a9d1340f152ae96ed864b2cd201cfa7a15f1f07dc113dd468eddedff8777c6"
+    },
+    "abi_y.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/abi_y.json",
+      "bytes": 7423279,
+      "sha256": "02506eb76cbcd70bd348dc80791ccdb2c50147d1b0f525a3662942a9b0628823"
+    },
+    "aggregation_selfcheck.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/aggregation_selfcheck.json",
+      "bytes": 176,
+      "sha256": "5bac44beb123629817c214e300eaf603039c2351b812a89e37e5726d4d639d55"
+    },
+    "before_tracked.stdout.log": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/before_tracked.stdout.log",
+      "bytes": 3021523,
+      "sha256": "12aa4a1a7b26460f60872457c69d16fc933eb29ffefedbc9f94dfe7499bb254b"
+    },
+    "chosen_layouts.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/chosen_layouts.json",
+      "bytes": 3502630,
+      "sha256": "a212d9a951f6e9004d38389ddf47697dcd140d2ec6ee7bbfa63cf759d804f344"
+    },
+    "coverage.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/coverage.json",
+      "bytes": 653040,
+      "sha256": "56aa58760685be74b480bc8fa2308923723222a1fa337d33c5953a8b0bda292e"
+    },
+    "files_summary.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/files_summary.json",
+      "bytes": 12961577,
+      "sha256": "deb447bd4b1830ab8ea56c790dde821e781d36ac64f8239249ef7cf0fc24027e"
+    },
+    "functions_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/functions_latest.jsonl",
+      "bytes": 100401094,
+      "sha256": "9f681f349b9744c77aa8ac2fbc78c91163d95ae43d97364c863b26fe8b229115"
+    },
+    "index_exit.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/index_exit.json",
+      "bytes": 85,
+      "sha256": "a44a64c78f51f8c6bc885d54dfd1d237e4b93afcb6b6c162328e836f548153e7"
+    },
+    "input_manifest.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/input_manifest.json",
+      "bytes": 159,
+      "sha256": "9089ae6a1073c0d647915d5a2569c58d63c37de478acdfd7d3b95a1dba096e5f"
+    },
+    "paired_field_changes.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/paired_field_changes.json",
+      "bytes": 1020,
+      "sha256": "e4d10c2ec6ea6bfc96ea6e0964c811873e82eda75e490e0780c3716953cdc5e5"
+    },
+    "record-comparison.sqlite": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/record-comparison.sqlite",
+      "bytes": 471277568,
+      "sha256": "e9062bb81b47e9d617c932c93384ed8a0ad95c7632227d063c24abcde1c7b9b4"
+    },
+    "record_changes.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/record_changes.jsonl",
+      "bytes": 315050,
+      "sha256": "5275d85fde037e9437692f75e814a6f1e5f3f646b4d7ac4dc7623a58238b825f"
+    },
+    "reparsed_new.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/reparsed_new.jsonl",
+      "bytes": 20541451,
+      "sha256": "ca268540286bd6cb88e64750ae7f23e3eb5d859464d7ae7cfd7e617958197449"
+    },
+    "reparsed_old.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/reparsed_old.jsonl",
+      "bytes": 20745704,
+      "sha256": "3c296452bc9e2b3ea4231868b93a711ffce218e69523706cad99ed2d94555b92"
+    },
+    "sample_pool.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/sample_pool.json",
+      "bytes": 11070,
+      "sha256": "a767b607ca6dbf0294a281e5c531ee8b6588d4006292eb7eaadcb309423650f5"
+    },
+    "semantic_ledger.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/semantic_ledger.json",
+      "bytes": 856523,
+      "sha256": "1d21e846384f2836e1a0967442ee7afb874f1ce6e7f6d3b12cb2e6d5b425354c"
+    },
+    "source-cache.sqlite": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/source-cache.sqlite",
+      "bytes": 157343744,
+      "sha256": "3c5c0b11a60a687f83418af95e71c6bc154b62e76d9b63ace44802827d92cdfa"
+    },
+    "source-index.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/source-index.json",
+      "bytes": 967679489,
+      "sha256": "577ea64d419d6bb2debabe4e80617ef0cf6907b4ce4826f94c027464658fbf8f"
+    },
+    "survey_after.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/survey_after.json",
+      "bytes": 6794322,
+      "sha256": "6aa283b92e628d2424df953b228b5973e9df5b1a2b2f08d2f819f2417714ff2e"
+    },
+    "survey_before.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/survey_before.json",
+      "bytes": 6794322,
+      "sha256": "6aa283b92e628d2424df953b228b5973e9df5b1a2b2f08d2f819f2417714ff2e"
+    },
+    "syscall_roots_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/syscall_roots_latest.jsonl",
+      "bytes": 67383,
+      "sha256": "1c29c64dff81e4ad48c1a79024a7550fcf112b5918a7f731f17c07d427428a4a"
+    },
+    "syscalls_latest.jsonl": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/syscalls_latest.jsonl",
+      "bytes": 165663,
+      "sha256": "11cf8a1ebe266e11b834b1892f57bf466ddf982a7138e35cba8614f5ca3ab278"
+    },
+    "unexplained_changes.json": {
+      "path": "/home/sky/android-kernel/sky-source-after-overall-fixes-final-6612ef9d0b09/unexplained_changes.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    }
+  },
+  "raw_evidence": "codex_cli/batch_s0_s5_fix/RESULT.txt"
+}

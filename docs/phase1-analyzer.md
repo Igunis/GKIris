@@ -1,5 +1,8 @@
 # GKI 설정 기반 인터페이스 분석기
 
+> 최신 sky 검수 상태·입력/색인 해시·지원 한계는 별도 현재 문서를 따른다. 물리 행 수정은 독립 승인됐다.
+> [현재 인계](sky-final-handoff.md) · [개인 1차 기준 대조](sky-phase1-acceptance.md). 개인 기준 대조는 [독립 검수](evidence/phase1-final-20261029/REVIEW.txt) 통과. [쉬운 제출 요약](sky-submission.md).
+
 ## 현재 구현과 해석 범위
 
 `gki-surface`는 ARM64 GKI 소스의 인터페이스 후보, 설정 조건, 처리 함수,

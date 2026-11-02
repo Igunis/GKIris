@@ -1,0 +1,65 @@
+C18 DEFINE_DEBUGFS_ATTRIBUTE — 독립 검수 의견
+검수일: 2026-10-20 (한국 시간)
+대상: codex_cli/project 및 codex_cli/s4_c18_fix
+
+판정: 명시된 직접 호출의 생성 객체·5개 연산 후보 보존 범위에서 검수 통과.
+이번 범위를 막는 추가 결함이나 필수 수정 사항은 발견하지 않았다.
+C15 등 다음 누락 사례로 진행할 수 있다. C18의 생성 함수 본문·간접 호출 경로까지
+해결했다거나 S4 전체가 완료됐다는 의미로 확대하지 않는다.
+
+검수 대상
+- sky HEAD: 5535ba39d570fed05d0d5f7b635108a5f4cdba67.
+- source.py SHA-256: 379f7027c8b75fe22a857ad6f0c09cd7b280606e3d391ddf37ec13f6ab7c6f05
+- test_source_coverage.py SHA-256: b51213c1e30bbbd9c72fa1bb2eebf5b44f7da82ec10e6e42744f65a2431f4114
+- C18.patch SHA-256: 3b3f8b0cfcf005af3384fdb94adeb1a8842990d811089ec42bfd1b073145f119
+- 현재 HEAD의 30개 파일과 baseline 복사본을 Git blob 및 해시로 대조했다.
+- 현재 변경은 위 코드·시험 2개이며, 현재 diff와 제출 패치가 일치한다.
+  reverse --check는 통과했고 실제 적용/되돌리기는 하지 않았다.
+
+독립 재실행 결과
+1. 같은 현재 시험 파일의 C17 6개 + C18 7개를 별도 프로세스로 전후 실행했다.
+   C17 포함 수정 전 코드: PASS 7 / FAIL 6 / ERROR 0 / SKIP 0.
+   C18 수정 후 코드: PASS 13 / FAIL 0 / ERROR 0 / SKIP 0.
+   실패 6개는 C18에 한정됐고 C17 기존 6개는 양쪽에서 통과했다.
+   C17 시험 클래스의 기존 본문도 AST 대조 결과 동일하다.
+2. 실제 고정 커널 mm/cma_debug.c를 전후 코드로 새로 파싱했다.
+   두 결과 모두 CLI real_before/after.json 전체와 일치한다.
+   생성 file_operations 5개와 연산 25개, owner 메타데이터 5개가 추가됐다.
+   기존 객체 4개와 functions/calls/roots/assignments/layouts/syscalls/includes는 유지됐다.
+   해당 매크로 호출의 미지원 진단 5개만 제거되고 기존 문법 진단 2개는 유지됐다.
+3. read=debugfs_attr_read, write=debugfs_attr_write를 확인했다.
+   get/set 인자를 read/write에 직접 연결하거나 NULL로 바꾸지 않았다.
+   각 호출의 원래 get/set 인자는 호출 레코드에 보존돼 있다.
+4. 매크로만 있는 파일의 index_tree 선별, 조건 y/n/미지정의 후보 소비 시험도
+   위 독립 실행에 포함해 통과했다. owner 메타데이터를 여섯 번째 연산으로 세지 않는다.
+5. 별도 검수 캐시에서 수정 전 두 파일을 색인하고 같은 캐시를 수정 후 재사용했다.
+   선별 누락 파일 및 기존 파싱 캐시 파일이 모두 PARSED/객체 1개로 바뀌었고,
+   수정 코드의 캐시 없는 새 색인과 전체 dict가 일치했다.
+   source_digest는 유지되고 extractor_digest는 현재 코드의 독립 계산과 일치했다.
+6. 비ASCII 주석 뒤 같은 줄에 C17 정상 호출, C18 정상 호출, C18 미지원 호출을
+   섞은 별도 사례를 확인했다. 정상 객체 두 개가 나오고 미지원 호출의 진단만 남았다.
+
+기존 기록 및 입력 보존
+- CLI 전체 71개 고유 시험 ID와 PASS 상태, 원시 로그, 종료 코드 0을 대조했다.
+  이전 64개 시험 ID가 모두 포함된다. 전체 71개를 검수자가 다시 실행하지는 않았다.
+- 원본 29개를 포함한 이전 파일 653개 및 이번 제출 산출물 96개의 해시 일치.
+  검수 실행 후에도 기존 파일·제출 산출물·변경 코드 해시를 다시 확인했다.
+- 현재 커널 HEAD/clean 상태와 cma_debug.c/debugfs.h 해시가 실행 전후 기록과 일치한다.
+- 검수기 집계 검사 26개 통과. 추가 분석기 시험 26개를 작성했다는 뜻은 아니다.
+
+다음 단계에서 유지할 한계
+- 생성 open 함수명은 소스 후보다. 생성 함수 본문, simple_attr_open 내부 전달 및
+  get/set 간접 호출 경로는 아직 모델링하지 않았다. HANDLER_TARGET_UNRESOLVED를
+  근거 없이 확정 상태로 바꾸지 않는다.
+- SIGNED/XSIGNED, 래퍼, 사용자 재정의 및 명시된 인자 규약 밖의 형태는 미지원이다.
+- 조건부 후보/정적 연결의 추출 성공과 실제 빌드·등록·접근·읽기/쓰기 성공은 다르다.
+- S2 전체 색인과 캐시는 여전히 수정 전 기준선이다. C17/C18 반영 전체 결과로
+  표시하지 않으며 나중에 전체 비교 단계에서 별도 출력으로 재생성한다.
+- 현재 C18은 로컬 미커밋 변경이며 이번 단계에서 GitHub에 업로드하지 않았다.
+  향후 공유 문서에는 객체·연산 추출 완료와 open/간접 호출 미확인을 함께 적는다.
+
+검수 기록
+review.py, verification.json, before.json, after.json 및 시험 로그,
+검수용 작은 cache_fixture와 cache_before/after.json.
+분석기·CLI 제출 결과를 수정하지 않았다. 이 검수 폴더에만 결과를 추가했다.
+전체 커널 재색인, 커널 빌드, 실제 커널 Clang AST, C15 수정, Git 업로드는 수행하지 않았다.

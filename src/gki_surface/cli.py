@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .analysis import Analyzer
+from .ast_run import read_ast_build
 from .build import extract_ast, import_build
 from .config import Config
 from .model import read_json, write_json
@@ -35,6 +36,13 @@ def main(argv=None):
     ast.add_argument("--file", action="append")
     ast.add_argument("--compiler")
     ast.add_argument("--timeout", type=int, default=180)
+    ast.add_argument("--evidence", type=Path, action="append", default=[],
+                     help="Reference an existing local evidence file in run-record.json")
+    merge = sub.add_parser("ast-merge", help="Validate and merge complete v2 AST runs without executing Clang")
+    merge.add_argument("--build", type=Path, required=True)
+    merge.add_argument("--run", type=Path, action="append", required=True)
+    merge.add_argument("--provenance", type=Path, required=True)
+    merge.add_argument("--output-dir", type=Path, required=True)
     analyze = sub.add_parser("analyze")
     analyze.add_argument("--index", type=Path, required=True)
     analyze.add_argument("--build", type=Path, required=True)
@@ -62,11 +70,20 @@ def main(argv=None):
             write_json(args.output, result)
             print(f"Imported {len(result['commands'])} translation units; {result['build_status']}")
         elif args.command == "ast":
-            result = extract_ast(read_json(args.build, "build"), args.output_dir, args.file, args.compiler, args.timeout,
-                                 lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True))
-            write_json(args.output_dir / "manifest.json", result)
+            build_data, build_input = read_ast_build(args.build, output=args.output_dir,
+                                                    timeout=args.timeout, evidence=args.evidence)
+            result = extract_ast(build_data, args.output_dir, args.file, args.compiler, args.timeout,
+                                 lambda n, total, r: print(f"{n}/{total} {r['file']}: {r['status']}", flush=True),
+                                 build_input=build_input, evidence=args.evidence)
             if any(e["status"] != "OK" for e in result["entries"]):
                 return 2
+        elif args.command == "ast-merge":
+            from .ast_merge import merge_ast
+            result = merge_ast(args.build, args.run, args.provenance, args.output_dir)
+            print(json.dumps({key: result[key] for key in
+                              ("validation_status", "counts", "all_build_commands_ok", "excluded_count")},
+                             ensure_ascii=False))
+            return 0 if result["all_build_commands_ok"] else 1
         elif args.command == "analyze":
             print("Reading source and build evidence", file=sys.stderr, flush=True)
             index_data, build_data = read_json(args.index, "index"), read_json(args.build, "build")

@@ -11,7 +11,8 @@
 | 최종 `.config` 기록 | 성공한 run-003 설정·사본의 현재 해시 일치 확인. [전체 AST 증거](docs/repro/full-gki-ast-20261030.md) |
 | 기준 빌드와 compilation database | run-003 빌드 종료 0 기록 보존. 원본 DB 2,873개·수집 2,867개·생성 C 제외 6개를 현재 입력에서 재계산 |
 | 전체 Clang AST 수집·정식 결합 | run-003 수집 2,867개 모두 OK. 정식 `ast-merge` VALID와 결합 전후 명령·근거 대조 완료([완료 근거](docs/agent-state/recovery.md#완료한-단위와-시험)). 원본 DB 2,873개 중 제외 6개는 유지 |
-| 전체 최종 Analyzer·독립 검토 | 미완료. 옛 `resolve_btfids` 실패 원인과 weak alias·최종 링크 확인도 미완료 |
+| syscall 최종 링크 경계 | 2026-11-03 고정 run-003의 native·compat 각 451슬롯을 보존 전처리·AST·ELF·RELR와 대조. 기본 미구현 연결 native 180·compat 89, 그 외 구현 연결 271·362, 연결 미확정 0. weak 여부와 기본 stub 판정을 구분함([조회 근거·절차](docs/repro/README.md#2026-11-03-syscall-최종-링크-확인)) |
+| 전체 최종 Analyzer·독립 검토 | 미완료. 옛 `resolve_btfids` 실패 원인도 미완료. 위 syscall 확인은 고정 빌드의 정적 테이블 연결 범위이며, 전체 실행 경로·실기기 접근 성공이나 범용 분석기의 자동 링크 판정을 뜻하지 않음 |
 
 전체 AST 결과는 당시 producer 기준이다. 이번 종료 처리 수정으로 과거 실행·해시를 소급 검증한 것은 아니다. 날짜가 명시된 과거 부분 실행·중단 기록은 당시 범위로 읽는다.
 

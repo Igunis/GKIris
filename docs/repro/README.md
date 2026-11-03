@@ -479,3 +479,112 @@ run 증거를 각 `ast --evidence`에 연결해야 한다. 결합 시점에 새 
 
 2026-10-30 사용자 요청으로 후속 실행을 중단했다. 전체 AST·전체 정식 결합은 미완료이며,
 [중단 인계 문서](HANDOFF-20261030.md)의 배치별 복원 상태와 새 출력 재실행 절차를 따른다.
+
+## 2026-11-03 syscall 최종 링크 확인
+
+touch 4번의 고정 run-003 정적 연결 확인이다. 위 날짜별 빌드·중단 기록을 수정하지 않는다.
+새 빌드·AST 실행·색인·전체 최종 Analyzer·설치·다운로드는 수행하지 않았다.
+아래 식별자·방법·집계는 기존 파일을 읽어 확인한 결과이며 새 실행 로그나 원시 AST가 아니다.
+
+### 입력 식별자와 기존 증거
+
+- 조사한 분석기 HEAD: `214126e7995c446d25515bf6be8e2a95925e2983` (`t0uch3`). 시작 작업 트리는 깨끗했다.
+- 커널: `$HOME/environ/gki-kleaf-baseline/common`, HEAD `6612ef9d0b09420469e261578372ab3cc9aa9cf1`, 작업 트리 clean.
+- 원본 build: `$HOME/environ/gki-evidence/run-003/build-import-001/build.json`. DB·설정·산출물 경로는 이 파일의 `compile_database.path`, `config.path`, `artifacts[].path`를 따른다.
+- 결합 근거 루트 M: 저장소의 `output/full-ast-20261031-nvgj0djo/location-fix/resume`. `final-summary.json`, `merge-verification.json`, `merged/merge-report.json`, `producer-code.json`을 대조했다.
+- 보존 기록의 수집 2,867개 OK·결합 VALID·DB 원본 2,873개·제외 6개와 일치했다. `build-evidence.json`이 참조하는 과거 빌드 명령·종료·로그·검증·해시 목록도 일치했다.
+
+| 확인한 자료 | SHA-256 |
+|---|---|
+| 원본 build.json | `aac06a833f9650f71ca6dda86e852df7c87238681c1d7c1309e01fd20a4c3ae7` |
+| 원본 compilation DB | `385ae63e4badeca5c1541982e2d14b0fa6154a834571f7805d45fc545b689c00` |
+| 최종 .config | `78d2cbfe7f00fbd663f0096682b6c46a26f367b143da3c330ff85d25d4cc9528` |
+| vmlinux | `e9b14175b7d5b5599c0461a0c17a6425fa88b9a91cdd0d2f1f16cfabb878cf42` |
+| System.map | `d820034471a8986f28fc2824f471997f7c7e129eee512456d4ba19feec13b3e9` |
+| M/merged/manifest.json | `57180fe94040265910b6eb1d2ef3c3f97ff200c756024b9e2b4ae3bc4cc7f3eb` |
+| M/merged/merge-report.json | `5fc3153ef362357d92289ee213d21b58d4b50af9ac4173c33357cff4a5e99e73` |
+| M/merge-verification.json | `8058de0f283476fdc1015d16542c89289c8fba850784a12fc4ac46363ee39ed3` |
+| M/producer-code.json | `250a39e2b5d981a7fc522a2226a82cd0e35948333b4e86feac751ddb26381e98` |
+
+AST producer는 당시 HEAD `3a89d41` 위의 미커밋 트리이며 이전 producer 기록까지 연결된다.
+기록된 `build.py` SHA-256은 `ed82407ac7de044cd373cc47c13bfbdb95889e54dd9cd5b052fdae5fb800abf2`,
+조사 당시 HEAD의 값은 `d73798db5f008fc0a4f40b87f429f851f9421273a0e81e567c32bb41b2f8d3a4`다.
+이후 종료 처리 수정으로 달라졌으며 과거 AST를 현재 코드로 재실행하거나 소급 검증하지 않았다.
+같은 producer 목록의 나머지 5개 모듈은 현재 해시와 일치했다.
+
+### 조회 방법과 판정 경계
+
+GNU nm 2.38, 보존된 Clang 도구 디렉터리의 LLVM readelf·objdump 17.0.2 및 Python 표준 라이브러리·기존 ijson을 사용했다.
+ELF는 AArch64 ELF64 little-endian ET_DYN, Build ID `cf75463e8c95db4515dc5c488d0a64c27e2760a3`다.
+
+1. build·DB·설정·결합 근거·vmlinux·System.map의 현재 해시를 보존 기록과 대조했다. 수집 소스 2,867개도 모두 일치했고, 컴파일 cwd의 `include/generated/autoconf.h` 활성 매크로는 최종 설정과 같았다. `CONFIG_COMPAT=y`, `CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=y`, `CONFIG_RELOCATABLE=y`, `CONFIG_RELR=y`다.
+2. 보존된 `-E -dI` 결과에서 실제 테이블 크기·슬롯 초기화·래퍼 이름과 원본 소스 줄을 읽었다. native는 `output/full-ast-20261030/batch-000/scan-0016.stdout`, compat는 `output/full-ast-20261030-retry/batch-000/scan-0038.stdout`, 기본 weak 본문은 `output/full-ast-20261030-compressed/batch-006/scan-0166.stdout`이다. 각 `evidence.json`의 참조 해시와 일치했고, 세 `ast/` run은 현재 복원에서도 FINISHED·COMMITTED·꼬리 0이었다.
+3. ELF section·PT_LOAD·심볼 크기로 파일 오프셋을 확인하고 little-endian 8바이트 슬롯을 읽었다. `sys_call_table`은 VA `0xffffffc009050cc8` / 파일 `0x1060cc8`, `compat_sys_call_table`은 VA `0xffffffc009056c20` / 파일 `0x1066c20`이며 둘 다 `.rodata`의 3,608바이트다. 이 주소·오프셋은 위 해시의 ELF에만 적용한다.
+4. `.rela.dyn`뿐 아니라 `.relr.dyn`의 주소·비트맵을 해석했다. LLVM readelf의 88,584개 RELR 위치와 직접 해석 결과가 같았고 902슬롯 모두 포함됐다. GNU readelf 2.38은 이 ELF의 구형 RELR section type을 표시하지 않았다. 링크 주소를 기준으로 비교하며 부팅 후 KASLR 주소는 측정하지 않았다.
+5. 902슬롯 모두 전처리에서 정한 대상 심볼의 주소와 일치했다. 대상은 `.text`의 함수 심볼이며 481개 고유 대상 주소가 System.map과 일치했다. 각 대상 앞 KCFI 값은 `0xb02b34d9`였다. 최종 dispatch 코드도 테이블 주소·451 경계 검사·8바이트 인덱싱·간접 호출을 확인했다(`arch/arm64/kernel/syscall.c:38`, `:202`).
+6. 결합 AST의 기존 함수 레코드 14,286,600개를 순차 조회했다(고유 함수 수가 아님). 두 ABI의 그 외 구현 271·362슬롯과 weak 기본값 34·37슬롯 모두 해당 본문 근거가 있었고, 선택한 근거의 소스 해시 불일치는 없었다. 요약 AST는 syscall 테이블 배열·weak/alias 속성을 보존하는 계약이 아니므로 최종 연결 판정에는 전처리·ELF를 함께 사용했다.
+7. arm64 `COND_SYSCALL`/`COND_SYSCALL_COMPAT`은 `arch/arm64/include/asm/syscall_wrapper.h:75`, `:40`의 weak 함수 본문이다. generic `include/linux/linkage.h:25`의 `.weak/.set` alias와 구분했다. 최종 선택된 weak 48개 고유 함수는 모두 소스의 `sys_ni_syscall()` 호출 및 기계어 `mov x0, #-38; ret`와 일치했다. 같은 주소·weak 바인딩·`trivial_stub` 값만으로 stub이나 alias를 판정하지 않았다.
+
+집계 단위는 ABI별 실제 슬롯 0–450이다. 다음 다섯 범주는 상호 배타적이며, 연결 자체는 확인됐지만 대상 성격이 미확정이면 세 번째 범주로 둔다.
+
+| 최종 판정 | native | compat |
+|---|---:|---:|
+| 연결·기본 NI 확인 | 180 | 89 |
+| 연결·그 외 구현 정의 확인, 내부 전체 경로 미검증 | 271 | 362 |
+| 연결 확인·대상 성격 미확정 | 0 | 0 |
+| 최종 연결 미확정 | 0 | 0 |
+| 조사 범위에서 제외된 실제 슬롯 | 0 | 0 |
+| 합계 | 451 | 451 |
+
+번호 배치와 weak 근거는 최종 판정과 별도로 집계한다.
+
+| 구조상 구분 | native | compat |
+|---|---:|---:|
+| NI 이외 이름으로 명시된 항목 | 305 | 399 |
+| 직접 NI 지정인 폐기·예약 항목 | 1 | 49 |
+| 명시적 초기화 없이 기본 NI가 남는 슬롯 | 145 | 3 |
+| 위 비-NI 이름 항목 중 최종 weak 기본값 선택 | 34 | 37 |
+
+직접 NI와 weak 기본값을 합치면 native `146+34=180`, compat `52+37=89`다.
+native의 미초기화 범위는 244–259·295–423, 직접 NI는 42다. compat 미초기화 번호는 402·415·447이다.
+설정상 구현이 빠져도 슬롯이 존재하면 NI로 분류하며 조사 제외로 중복 집계하지 않는다. 예를 들어 `CONFIG_SYSVIPC=n`인 IPC 항목도 포함된다. weak 34·37은 설정상 비활성 개수와 동일한 지표가 아니다.
+
+| 대표 연결 | 소스·AST 근거 | 최종 ELF 근거 |
+|---|---|---|
+| native 63 / compat 3, read | `fs/read_write.c:621`의 래퍼→인자 변환→`ksys_read` | GLOBAL `__arm64_sys_read`, `0xffffffc00839d5d4`; 최적화된 코드도 `ksys_read` 호출 |
+| native 0, io_setup | `kernel/sys_ni.c:39`의 weak 기본값과 `fs/aio.c:1350`의 구현이 AST에 함께 존재 | GLOBAL 실제 구현 `0xffffffc00840eef0` 선택; AST 이름만으로 선택 대상을 정하지 않음 |
+| native 104 / compat 347, kexec_load | `CONFIG_KEXEC=n`, `kernel/sys_ni.c:160–161`의 NI 호출 | WEAK `0xffffffc0080e1fc0` / `0xffffffc0080e1fcc`; 둘 다 `-ENOSYS` 반환 |
+| native 42 / compat 7, 직접 NI | `arch/arm64/kernel/sys.c:41`→`kernel/sys_ni.c:20` | GLOBAL 래퍼 `0xffffffc008022c10`→`sys_ni_syscall` `0xffffffc0080e1d5c`; 강한 심볼도 기본 stub일 수 있음 |
+| native 92, personality | `arch/arm64/kernel/sys.c:49`의 매크로 치환 | `__arm64_sys_arm64_personality` `0xffffffc008022b8c` 선택. 별도 GLOBAL `__arm64_sys_personality`와 구분; ELF alias 주장 아님 |
+
+다음은 입력 동일성과 대표 기계어의 읽기 전용 재조회 명령이다. 출력 해시는 위 식별자 표와도 대조한다. 전체 슬롯 판정은 위 절차의 전슬롯 대조 결과이며 이 명령만으로 자동 검증되는 것은 아니다. 저장소 루트에서 실행한다.
+
+```sh
+.venv/bin/python -B - <<'PYCHECK'
+import hashlib, json, subprocess
+from pathlib import Path
+m = Path('output/full-ast-20261031-nvgj0djo/location-fix/resume')
+summary = json.loads((m / 'final-summary.json').read_text())
+build = json.loads(Path(summary['original_inputs']['build']['path']).read_text())
+refs = list(summary['original_inputs'].values())
+refs += [summary['evidence'][k] for k in (
+    'merged/manifest.json', 'merged/merge-report.json',
+    'merge-verification.json', 'producer-code.json')]
+refs += [r for r in build['artifacts'] if Path(r['path']).name in ('vmlinux', 'System.map')]
+for ref in refs:
+    h = hashlib.sha256()
+    with Path(ref['path']).open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(block)
+    assert h.hexdigest() == ref['sha256'], ref['path']
+    print(Path(ref['path']).name, h.hexdigest())
+vmlinux = next(r['path'] for r in build['artifacts'] if Path(r['path']).name == 'vmlinux')
+tools = Path(build['source_root']).parent / 'prebuilts/clang/host/linux-x86/clang-r487747c/bin'
+subprocess.run([str(tools / 'llvm-objdump'), '--no-show-raw-insn', '-d',
+    '--disassemble-symbols=sys_ni_syscall,__arm64_sys_ni_syscall,__arm64_sys_kexec_load',
+    vmlinux], check=True)
+PYCHECK
+```
+
+이 확인으로 touch 4번의 고정 빌드에 대한 정적 연결 경계 확인을 완료했다. 각 구현의 전체 인자·분기·권한·장치 동작, 실기기 접근, ARM private 호출, 다른 설정·아키텍처, 전체 최종 Analyzer·범용 자동 링크 판정은 범위 밖이다.
+이번 코드·시험 변경은 없으며 단위·전체 시험은 실행하지 않았다. 앞선 코드 보완의 213개 시험 통과는 별도 검증이며 이번 실행 결과에 합산하지 않는다.

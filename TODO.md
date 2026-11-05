@@ -1,17 +1,17 @@
 # 1차 목표 TODO — touch / sky
 
-touch와 sky는 같은 기준 소스(`android14-6.1` `common`)와 출력 스키마(`gki-surface/1`)를 사용해 병렬로 작업했다. 실제 개발 브랜치는 `t0uch3`와 `sky`다. 두 작업자의 코드는 이 저장소의 `main`에 통합되었으나, 생성 산출물은 각각의 입력·실행 환경에 묶여 있다. 커널 원본의 기존 로컬 수정 13개를 정리·덮어쓰지 않는다. 출력 JSON, 빌드 산출물, SQLite 캐시는 Git에 올리지 않는다. 현재 통합 범위와 남은 검증은 [세 브랜치 통합 보고](docs/branch-integration-20261102.md)를 따른다.
+touch와 sky는 같은 기준 소스(`android14-6.1` `common`)와 출력 스키마(`gki-surface/1`)를 사용해 병렬로 작업했다. 실제 개발 브랜치는 `t0uch3`와 `sky`다. 두 작업자의 코드는 이 저장소의 `main`에 통합되었으나, 생성 산출물은 각각의 입력·실행 환경에 묶여 있다. 커널 원본의 기존 로컬 수정 13개를 정리·덮어쓰지 않는다. 출력 JSON, 빌드 산출물, SQLite 캐시는 Git에 올리지 않는다. 현재 통합 범위와 남은 검증은 [2026-11-05 업데이트](docs/branch-update-20261105.md)를 따른다.
 
 ## touch — GKI 빌드·Clang AST 검증
 
 **소유 파일:** `src/gki_surface/build.py`, `src/gki_surface/semantic.py`, 새 시험 `tests/test_build_pipeline.py`, 빌드·AST 절차 문서. `model.py`의 공용 스키마 변경은 sky와 먼저 합의한다.
 
 - [ ] 기존 `bpf/resolve_btfids` 실패의 실제 원인을 로그와 재현 실험으로 확인한다. 필요하면 대소문자를 구분하는 WSL ext4 작업 복사본에서 재시도하되, 기준 소스의 변경 파일과 입력 해시를 유지한다.
-- [x] 별도 clean 입력에서 Kleaf `kernel_aarch64_compile_commands`를 성공시키고 최종 `.config`, `compile_commands.json`, 커널·모듈 산출물, 도구 버전·해시를 한 실행으로 묶었다. [run-003 근거](docs/repro/README.md). 로컬 수정 13개가 있는 기존 입력의 빌드 완료를 뜻하지 않는다.
-- [ ] 제공된 Clang 17.0.2로 선택한 TU와 전체 컴파일 명령을 확인하고, 성공·실패·미처리 파일 수를 기록한다. 생성 헤더, response file, 빌드 작업 디렉터리의 재사용 가능성을 검증한다.
-- [ ] syscall 최종 구현 확인의 weak alias·링크 경계를 명시하고, AST 또는 산출물 근거로 확인 가능한 부분만 확정한다.
+- [x] 별도 clean 입력에서 Kleaf `kernel_aarch64_compile_commands`를 성공시키고 최종 `.config`, `compile_commands.json`, 커널·모듈 산출물, 도구 버전·해시를 한 실행으로 묶었다. run-003의 보존 입력을 다시 대조했다([증거](docs/repro/full-gki-ast-20261030.md)). 초기 팀 로컬 수정 13개가 있는 입력의 빌드 완료를 뜻하지 않는다.
+- [x] Clang 17.0.2로 고정 run-003의 수집 명령 2,867개 AST를 확인했다. OK 2,867·실패 0·미처리 0, 정식 `ast-merge` VALID와 결합 전후 명령·근거 대조 완료([완료 근거](docs/agent-state/recovery.md#완료한-단위와-시험)). 원본 DB 2,873개 중 소스 밖 생성 C 6개는 제외 목록으로 유지한다. 결과는 당시 producer 기준이다.
+- [x] 고정 run-003의 native·compat syscall 실제 슬롯 각 451개의 정적 연결을 전처리·AST·ELF·RELR·System.map과 대조했다. 기본 NI 연결은 180·89, 그 외 구현 연결은 271·362, 연결 미확정은 0이다. weak 기본 함수 본문과 직접 NI 연결을 구분했다([조회 근거](docs/repro/README.md#2026-11-03-syscall-최종-링크-확인)). 전체 실행 경로·다른 설정·범용 자동 링크 판정은 이 확인에 포함되지 않는다.
 
-**완료 기준:** `compile_commands.json`과 산출물의 출처가 같은 빌드로 증명되고, 최소 Binder·eventfd·socket 관련 TU의 AST 확인 결과와 전체 성공/실패 목록이 재생성된다. 현재 같은 clean 빌드에서 앞의 두 조건과 대표 TU 3개는 확인됐지만 전체 AST 목록은 미완료다.
+**완료 기준:** `compile_commands.json`과 산출물의 출처가 같은 빌드로 증명되고, 최소 Binder·eventfd·socket 관련 TU의 AST 확인 결과와 전체 성공/실패 목록이 재생성된다. 고정 run-003에서 입력 출처와 전체 수집 명령의 AST 상태 목록을 확인했다. 전체 최종 Analyzer 및 독립 평가 입력의 일치 검증은 후속 통합 작업이다.
 
 ## sky — 전체 소스 후보·설정 모델의 누락 줄이기
 

@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import json
+import gzip
+import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
+import threading
 from pathlib import Path
 
 from .config import Config
@@ -112,8 +116,25 @@ def ast_command(entry: dict, compiler: str | None = None) -> list[str]:
     return result + ["-fsyntax-only", "-Xclang", "-ast-dump=json", "-Wno-error"]
 
 
+class _AstCompressor(threading.Thread):
+    """Drain Clang stdout with bounded buffers; report storage errors to the caller."""
+
+    def __init__(self, source, target):
+        super().__init__(daemon=True)
+        self.source, self.target, self.error = source, target, None
+
+    def run(self):
+        try:
+            with self.source, gzip.GzipFile(filename="", fileobj=self.target, mode="wb",
+                                           compresslevel=1, mtime=0) as compressed:
+                shutil.copyfileobj(self.source, compressed, length=1024 * 1024)
+        except Exception as error:
+            self.error = error
+
+
 def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler: str | None = None,
-                timeout: int = 180, progress=None, *, build_input=None, evidence=None) -> dict:
+                timeout: int = 180, progress=None, *, build_input=None, evidence=None,
+                compress_ast: bool = False) -> dict:
     from .ast_run import AstRunRecord, RecordingError
     from .semantic import summarize_ast
     out.mkdir(parents=True, exist_ok=True)
@@ -137,20 +158,30 @@ def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler
             execution = run.prepare(position, entry, number)
             record = {"id": entry["id"], "file": entry["file"], "source_sha256": entry["source_sha256"],
                       "module": entry["module"]}
-            target = out / (entry["id"] + ".ast.json")
+            target = out / (entry["id"] + (".ast.json.gz" if compress_ast else ".ast.json"))
             stderr = out / (entry["id"] + ".stderr.txt")
             failure = None
             try:
                 command = ast_command(entry, compiler)
                 record["command"] = command
                 run.prepared(execution, command)
-                with target.open("w", encoding="utf-8") as stdout, stderr.open("w", encoding="utf-8") as errors:
+                with target.open("wb") as stdout, stderr.open("w", encoding="utf-8") as errors:
                     run.starting(execution, stderr)
                     process = None
+                    compressor = None
                     reaped = False
                     try:
-                        process = subprocess.Popen(command, cwd=execution["directory"], stdout=stdout,
+                        process = subprocess.Popen(command, cwd=execution["directory"],
+                                                   stdout=subprocess.PIPE if compress_ast else stdout,
                                                    stderr=errors, start_new_session=True)
+                        if compress_ast:
+                            worker = _AstCompressor(process.stdout, stdout)
+                            try:
+                                worker.start()
+                            except RuntimeError as error:
+                                process.stdout.close()
+                                raise OSError("Cannot start AST compression") from error
+                            compressor = worker
                         run.running(execution, getattr(process, "pid", None))
                         try:
                             code = process.wait(timeout=timeout)
@@ -178,8 +209,24 @@ def extract_ast(build: dict, out: Path, files: list[str] | None = None, compiler
                             except OSError as cleanup_error:
                                 raise error from cleanup_error
                         raise
+                    finally:
+                        if process is not None and compress_ast:
+                            # Popen created a private session/group. Descendants
+                            # may still own stdout even after the leader exits;
+                            # terminate that group before waiting for pipe EOF.
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            if compressor is None:
+                                process.stdout.close()
+                        if compressor is not None:
+                            compressor.join()
+                    if compressor is not None and compressor.error is not None:
+                        raise OSError(f"AST compression failed: {compressor.error}") from compressor.error
                 if code == 0:
-                    facts, functions = summarize_ast(target, Path(build["source_root"]), entry["file"])
+                    facts, functions = summarize_ast(target, Path(build["source_root"]), entry["file"],
+                                                     directory=Path(execution["directory"]))
                     for item in facts + functions:
                         item["translation_unit"] = entry["file"]
                         item["command_id"] = entry["id"]

@@ -3,6 +3,7 @@
 안드로이드 `android14-6.1` GKI `common`의 ARM64 및 AArch32 compat 경로를 대상으로, 사용자 공간 인터페이스 후보와 설정·핸들러·등록 경로의 근거를 분리해 기록하는 정적 분석기다. 현 단계의 결과는 **실기기 접근 가능성이나 취약점 영향 판정이 아니다.**
 
 **현재 통합 상태는 [2026-11-05 업데이트](docs/branch-update-20261105.md)를 먼저 보세요.**
+다른 세션에서 이어갈 때는 [다음 세션 인계](docs/SESSION_HANDOFF.md)를 읽는다.
 sky의 세부 결과는 [1차 제출 요약](docs/sky-submission.md)을 참고한다.
 자세한 근거는 [기술 인계](docs/sky-final-handoff.md)와 [작은 CLI 데모](docs/sky-demo.md)에 있다.
 S0~S5 재검토에서 확인한 주석·문자열 오탐, 정수 계산, 식별자 토큰 오류를 보완했다.

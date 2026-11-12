@@ -49,7 +49,7 @@ PYTHONPATH=src /mnt/d/ssa_android_kernel/.venv/bin/python -m unittest discover -
 
 ## 1차 배포에서 아직 필요한 일
 
-상위 작업 공간의 계획서 `/mnt/d/ssa_android_kernel/android_gki_build_inventory_runtime_validation_plan_v4.md` 3.2절은 첫 통합 시연, 핵심 도구 완료, 사용자 목표 완료를 구분한다. 계획서는 이 Git 저장소 밖에 있으므로 다른 컴퓨터에서는 별도로 받아야 한다. 이번 세션에서는 1차 배포 범위를 **ADB shell에서 장치 인터페이스 3개와 일반 syscall 1개의 첫 통합 시연**까지 볼지, **System·Radio 실제 주체 검증**까지 볼지, 그리고 GitHub Release·태그/wheel·PyPI 중 배포 대상을 어디로 할지 질문했으나 답을 받지 못했다. 새 세션에서 결정해야 한다. 범위가 정해지기 전에도 아래 공통 구현은 진행할 수 있다.
+상위 작업 공간의 계획서 `/mnt/d/ssa_android_kernel/android_gki_build_inventory_runtime_validation_plan_v4.md` 3.2절은 첫 통합 시연, 핵심 도구 완료, 사용자 목표 완료를 구분한다. 계획서는 이 Git 저장소 밖에 있으므로 다른 컴퓨터에서는 별도로 받아야 한다. 이번 세션에서는 1차 배포 범위를 **ADB shell에서 장치 인터페이스 3개와 일반 syscall 1개의 첫 통합 시연**까지 볼지, **System·Radio 실제 주체 검증**까지 볼지, 그리고 GitHub Release·태그/wheel·PyPI 중 배포 대상을 어디로 할지 질문했으나 답을 받지 못했다. 새 세션에서 결정해야 한다. `README.md`의 마지막 문단은 이전 정적 분석 1차 범위를 설명하므로 v4의 런타임 계획과 함께 읽고, 릴리스 범위가 정해지면 갱신한다. 범위가 정해지기 전에도 아래 공통 구현은 진행할 수 있다.
 
 1. [구현 완료 추적](IMPLEMENTATION_STATUS.md)의 I07: 근거 있는 probe 명세, 실행기, 주체별 실행 경로, timeout·정리·실패 격리를 구현한다. 무작위 syscall/ioctl 전수 탐색으로 대체하지 않는다.
 2. I08: 직접 `openat`의 DAC·SELinux 근거를 사용해 `ALLOW`·`DENY`·`UNKNOWN`·도구 오류를 보수적으로 구분하고, 예측과 실제 관측을 분리한다.

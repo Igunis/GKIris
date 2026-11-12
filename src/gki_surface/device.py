@@ -8,6 +8,7 @@ import time
 from pathlib import Path, PurePosixPath
 
 from . import __version__
+from .build_match import gnu_build_id_from_notes
 from .device_transport import AdbTransport, utc_now
 from .model import SCHEMA, identity, write_json
 
@@ -128,6 +129,14 @@ def collect_device(adb, serial, output, *, roots=('/dev',), timeout=10, max_byte
     if not roots or any(not (p == '/dev' or p.startswith('/dev/')) or
                         '..' in PurePosixPath(p).parts or '\x00' in p for p in roots):
         raise ValueError('Collection roots must be absolute paths within /dev without parent traversal')
+    ancestor_paths = set()
+    for root in roots:
+        parent = PurePosixPath(root).parent
+        while True:
+            ancestor_paths.add(str(parent))
+            if str(parent) == '/':
+                break
+            parent = parent.parent
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     transport = transport_factory(adb, serial, output, timeout=timeout, max_bytes=max_bytes)
@@ -137,12 +146,13 @@ def collect_device(adb, serial, output, *, roots=('/dev',), timeout=10, max_byte
                 'scope': {'roots': roots, 'cross_mounts': False, 'follow_symlinks': False,
                           'independent_of_static_candidates': True, 'max_objects': max_objects,
                           'duration_seconds': duration},
-                'device': {}, 'subjects': [], 'objects': [], 'diagnostics': [], 'commands': [],
+                'device': {}, 'subjects': [], 'path_ancestors': [], 'objects': [], 'diagnostics': [], 'commands': [],
                 'limitations': ['Sequential collection is not an atomic snapshot.',
                     'Unobserved or inaccessible paths are UNKNOWN, not ABSENT.',
                     'Loaded modules do not enumerate built-in drivers.',
                     'ADB collector credentials are sampled; a later probe must record its own credentials.',
                     'No System/Radio execution context, policy evaluation or probe execution is established.',
+                    'Path ancestor metadata is sampled, but POSIX ACLs and mount access restrictions are not evaluated.',
                     'Device/profile names and matching release strings do not prove a kernel build match.',
                     'find -xdev excludes nested mounts; select their /dev roots explicitly if needed.']}
     write_json(output / 'snapshot.json', snapshot)
@@ -179,6 +189,20 @@ def collect_device(adb, serial, output, *, roots=('/dev',), timeout=10, max_byte
         device['boot_id_before'] = value('boot_before', ['cat', '/proc/sys/kernel/random/boot_id'])
         device['kernel_release'] = value('kernel_release', ['uname', '-r'])
         device['kernel_machine'] = value('kernel_machine', ['uname', '-m'])
+        notes_reference, notes_body = command('kernel_notes', ['cat', '/sys/kernel/notes'])
+        device['kernel_build_id'] = {'value': None, 'status': 'UNKNOWN',
+                                     'command_id': notes_reference}
+        if notes_body is not None:
+            try:
+                build_id = gnu_build_id_from_notes(notes_body)
+                if build_id:
+                    device['kernel_build_id'].update(value=build_id, status='OBSERVED')
+                else:
+                    snapshot['diagnostics'].append({'reason': 'KERNEL_BUILD_ID_NOT_FOUND',
+                        'command_id': notes_reference})
+            except ValueError as error:
+                snapshot['diagnostics'].append({'reason': 'KERNEL_NOTES_PARSE_ERROR',
+                    'command_id': notes_reference, 'error': str(error)})
         device['properties'] = {key: value(key, ['getprop', key]) for key in PROPERTIES}
         device['selinux_enforcement_before'] = value('selinux_before', ['getenforce'])
         device['policy_sha256'] = value('policy_sha256', ['sha256sum', '/sys/fs/selinux/policy'])
@@ -188,6 +212,25 @@ def collect_device(adb, serial, output, *, roots=('/dev',), timeout=10, max_byte
         if not policy_match:
             device['policy_sha256']['status'] = 'UNKNOWN'
         subject('before')
+        for path in sorted(ancestor_paths):
+            reference, body = command('ancestor_stat:' + path, ['stat', '-c', STAT_FORMAT, '--', path])
+            row = {'path': path, 'presence': 'UNKNOWN', 'command_id': reference}
+            if body is not None:
+                try:
+                    row.update(parse_stat(body))
+                    row['presence'] = 'PRESENT'
+                    if row['kind'] != 'directory':
+                        snapshot['diagnostics'].append({'reason': 'ANCESTOR_NOT_DIRECTORY',
+                            'command_id': reference, 'path': path})
+                except (ValueError, UnicodeError) as error:
+                    snapshot['diagnostics'].append({'reason': 'ANCESTOR_STAT_PARSE_ERROR',
+                        'command_id': reference, 'path': path, 'error': str(error)})
+            if row['presence'] == 'PRESENT':
+                row['selinux'] = value('ancestor_label:' + path, ['stat', '-c', '%C', '--', path])
+                label = row['selinux']['value']
+                if not label or not re.fullmatch(r'[^:\s]+:[^:\s]+:[^:\s]+:[^\s]+', label):
+                    row['selinux']['status'] = 'UNKNOWN'
+            snapshot['path_ancestors'].append(row)
         device['loaded_modules'] = value('loaded_modules', ['cat', '/proc/modules'])
         device['loaded_modules']['entries'] = None
         if device['loaded_modules']['value'] is not None:
@@ -264,10 +307,13 @@ def collect_device(adb, serial, output, *, roots=('/dev',), timeout=10, max_byte
                 return (s['credentials'], s['selinux']['value'], {k: v['value'] for k, v in s['namespaces'].items()})
             if context(subjects[0]) != context(subjects[1]):
                 snapshot['diagnostics'].append({'reason': 'COLLECTOR_CREDENTIALS_CHANGED'})
-        missing_metadata = sum(o['presence'] != 'PRESENT' or o.get('selinux', {}).get('status') != 'OBSERVED' for o in snapshot['objects'])
+        missing_metadata = sum(o['presence'] != 'PRESENT' or o.get('selinux', {}).get('status') != 'OBSERVED'
+                               for o in snapshot['objects'] + snapshot['path_ancestors'])
         policy_unknown = snapshot['device'].get('policy_sha256', {}).get('status') != 'OBSERVED'
-        snapshot['status'] = 'PARTIAL' if snapshot['diagnostics'] or missing_metadata or policy_unknown or any(s['status'] != 'OBSERVED' for s in snapshot['subjects']) else 'COLLECTED_WITHIN_SCOPE'
+        build_id_unknown = snapshot['device'].get('kernel_build_id', {}).get('status') != 'OBSERVED'
+        snapshot['status'] = 'PARTIAL' if snapshot['diagnostics'] or missing_metadata or policy_unknown or build_id_unknown or any(s['status'] != 'OBSERVED' for s in snapshot['subjects']) else 'COLLECTED_WITHIN_SCOPE'
         snapshot['summary'] = {'objects': len(snapshot['objects']), 'present': sum(o['presence'] == 'PRESENT' for o in snapshot['objects']),
+            'path_ancestors': len(snapshot['path_ancestors']),
             'objects_with_missing_metadata': missing_metadata, 'commands': len(transport.records),
             'diagnostics': len(snapshot['diagnostics']), 'status': snapshot['status']}
         write_json(output / 'snapshot.json', snapshot)

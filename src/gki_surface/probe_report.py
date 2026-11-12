@@ -1,0 +1,257 @@
+"""Static HTML/CSV/JSON view of separate build, device, prediction and observation axes."""
+from __future__ import annotations
+
+import csv
+import html
+import json
+from collections import Counter
+from pathlib import Path
+
+import ijson
+
+from .model import SCHEMA, digest, identity, read_json, write_json
+from .probe import read_catalog
+
+OBSERVATION_STATES = {"SUCCESS", "FAILURE", "TIMEOUT", "SKIPPED", "TOOL_ERROR"}
+PREDICTION_STATES = {"ALLOW_IN_MODEL", "DENY_IN_MODEL", "UNKNOWN", "ANALYSIS_ERROR"}
+
+
+def _selected_analysis(path, target_ids):
+    if not path or not target_ids:
+        return {}
+    metadata = {}
+    with Path(path).open("rb") as stream:
+        for prefix, event, value in ijson.parse(stream):
+            if prefix in {"schema", "kind"} and event == "string":
+                metadata[prefix] = value
+            if len(metadata) == 2:
+                break
+    if metadata != {"schema": SCHEMA, "kind": "analysis"}:
+        raise ValueError("Expected analysis input with the current schema")
+    selected = {}
+    for collection in ("interfaces", "syscalls"):
+        with Path(path).open("rb") as stream:
+            for item in ijson.items(stream, collection + ".item"):
+                if item.get("id") not in target_ids:
+                    continue
+                if collection == "interfaces":
+                    selected[item["id"]] = {
+                        "kind": "interface", "family": item.get("family"),
+                        "operation": item.get("operation"), "source": item.get("source"),
+                        "source_build_state": item.get("build", {}).get("state", "UNKNOWN"),
+                        "registration_state": item.get("registration_state", "UNKNOWN"),
+                        "configs": item.get("configs", []),
+                    }
+                else:
+                    selected[item["id"]] = {
+                        "kind": "syscall", "abi": item.get("abi"),
+                        "entry": item.get("entry"),
+                        "source": item.get("source"), "source_build_state": item.get("state", "UNKNOWN"),
+                        "registration_state": "NOT_APPLICABLE", "configs": [],
+                    }
+    return selected
+
+
+def _comparison(prediction, observation):
+    if observation.get("subject_match") != "MATCHED":
+        return "UNCOMPARABLE_SUBJECT"
+    state = prediction.get("state", "UNKNOWN")
+    observed = observation["status"]
+    if state == "ALLOW_IN_MODEL" and observed == "FAILURE":
+        return "DISAGREEMENT_CANDIDATE"
+    if state == "DENY_IN_MODEL" and observed == "SUCCESS":
+        return "DISAGREEMENT_CANDIDATE"
+    if state in {"ALLOW_IN_MODEL", "DENY_IN_MODEL"} and observed in {"SUCCESS", "FAILURE"}:
+        return "AGREES_WITH_MODEL"
+    return "UNCOMPARABLE"
+
+
+def _compatible_target(operation, target):
+    if not target:
+        return False
+    if operation["kind"] == "openat":
+        return target["kind"] == "interface" and target.get("operation") == "open"
+    if operation["kind"] == "getpid":
+        return (target["kind"] == "syscall" and
+                (target.get("entry") or "").split("_")[-1] == "getpid")
+    return False
+
+
+def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None, prediction_path=None):
+    catalog = read_catalog(catalog_path)
+    snapshot = read_json(snapshot_path, "device")
+    run = read_json(run_path, "probe_run")
+    catalog_hash, snapshot_hash = digest(Path(catalog_path)), digest(Path(snapshot_path))
+    if (run.get("catalog_sha256") != catalog_hash or
+            run.get("snapshot_sha256") != snapshot_hash or
+            run.get("snapshot_id") != snapshot.get("id") or
+            run.get("serial") != snapshot.get("serial")):
+        raise ValueError("Catalog, snapshot and run provenance do not match")
+    specs = {spec["id"]: spec for spec in catalog["specs"]}
+    observations = {}
+    for row in run.get("observations", []):
+        if (row.get("probe_id") not in specs or row["probe_id"] in observations or
+                row.get("status") not in OBSERVATION_STATES):
+            raise ValueError("Unknown, duplicate or invalid probe observation")
+        observations[row["probe_id"]] = row
+    if set(observations) != set(specs):
+        raise ValueError("The run does not cover every catalog probe")
+    predictions = {}
+    if run.get("prediction_sha256") and not prediction_path:
+        raise ValueError("The run requires its frozen prediction file")
+    if prediction_path:
+        prediction = read_json(prediction_path, "prediction")
+        if (prediction.get("catalog_sha256") != catalog_hash or
+                prediction.get("snapshot_sha256") != snapshot_hash or
+                (run.get("prediction_sha256") and
+                 run["prediction_sha256"] != digest(Path(prediction_path)))):
+            raise ValueError("Prediction provenance does not match")
+        for row in prediction.get("predictions", []):
+            if (row.get("probe_id") not in specs or row["probe_id"] in predictions or
+                    row.get("state") not in PREDICTION_STATES):
+                raise ValueError("Unknown, duplicate or invalid prediction")
+            predictions[row["probe_id"]] = row
+    target_ids = {spec.get("target_id") for spec in catalog["specs"] if spec.get("target_id")}
+    static = _selected_analysis(analysis_path, target_ids)
+    analysis_hash = digest(Path(analysis_path)) if analysis_path else None
+    objects = {row.get("path"): row for row in snapshot.get("objects", [])}
+    commands = {row.get("id"): row for row in run.get("commands", [])}
+    rows = []
+    for spec in catalog["specs"]:
+        operation = spec["operation"]
+        path = operation.get("path")
+        observed = observations[spec["id"]]
+        prediction = predictions.get(spec["id"], {"state": "UNKNOWN", "reasons": ["NO_PREDICTION"]})
+        target = static.get(spec.get("target_id"))
+        compatible = _compatible_target(operation, target)
+        obj = objects.get(path) if path else None
+        if path:
+            presence = obj.get("presence", "UNKNOWN") if obj else "UNKNOWN"
+        else:
+            presence = "NOT_APPLICABLE"
+        rows.append({
+            "probe_id": spec["id"], "probe_version": spec["version"], "purpose": spec["purpose"],
+            "subject": spec["subject"], "service_name": spec.get("service_name"),
+            "operation": operation,
+            "evidence": spec["evidence"], "preconditions": spec["preconditions"],
+            "source_target_id": spec.get("target_id"),
+            "static_mapping": "LINKED" if compatible else "INCOMPATIBLE" if target else "UNKNOWN",
+            "static_evidence": target,
+            # A compiled translation unit or syscall table entry does not prove
+            # inclusion in the running binary.
+            "binary_inclusion": "UNKNOWN",
+            "runtime_presence": presence, "device_object": obj,
+            "access_prediction": prediction, "observation": observed,
+            "command": commands.get(observed.get("command_id")),
+            "comparison": _comparison(prediction, observed),
+        })
+    return {
+        "schema": SCHEMA, "kind": "probe_report",
+        "id": identity(run["id"], catalog_hash, snapshot_hash, analysis_hash or ""),
+        "run_id": run["id"], "run_status": run["status"], "snapshot_id": snapshot["id"],
+        "serial": snapshot["serial"], "catalog_sha256": catalog_hash,
+        "snapshot_sha256": snapshot_hash, "run_sha256": digest(Path(run_path)),
+        "analysis_sha256": analysis_hash,
+        "prediction_sha256": digest(Path(prediction_path)) if prediction_path else None,
+        "build_match": run.get("build_match", "UNKNOWN"),
+        "summary": {
+            "probes": len(rows),
+            "observations": dict(Counter(row["observation"]["status"] for row in rows)),
+            "runtime_presence": dict(Counter(row["runtime_presence"] for row in rows)),
+            "static_mapping": dict(Counter(row["static_mapping"] for row in rows)),
+            "disagreement_candidates": sum(row["comparison"] == "DISAGREEMENT_CANDIDATE" for row in rows),
+        },
+        "rows": rows,
+        "limitations": [
+            "Missing static target IDs, build linkage or policy predictions remain UNKNOWN.",
+            "Observation results refer to one subject, ABI, operation and moment.",
+            "Prediction/observation disagreement is a review candidate, not an attributed cause.",
+            "Run command IDs and raw output paths refer to the supplied probe-run directory.",
+        ],
+    }
+
+
+def csv_text(report):
+    import io
+    stream = io.StringIO(newline="")
+    fields = ("probe_id", "probe_version", "subject", "operation", "path",
+              "static_mapping", "source_build_state", "binary_inclusion",
+              "runtime_presence", "prediction", "observation", "subject_match",
+              "errno", "cleanup_status", "comparison", "command_id")
+    writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    for row in report["rows"]:
+        result = row["observation"].get("result") or {}
+        record = {
+            "probe_id": row["probe_id"], "probe_version": row["probe_version"],
+            "subject": (row["subject"] + ":" + row["service_name"]
+                        if row["service_name"] else row["subject"]),
+            "operation": row["operation"]["kind"],
+            "path": row["operation"].get("path", ""),
+            "static_mapping": row["static_mapping"],
+            "source_build_state": (row["static_evidence"] or {}).get("source_build_state", "UNKNOWN"),
+            "binary_inclusion": row["binary_inclusion"],
+            "runtime_presence": row["runtime_presence"],
+            "prediction": row["access_prediction"]["state"],
+            "observation": row["observation"]["status"],
+            "subject_match": row["observation"].get("subject_match", "UNKNOWN"),
+            "errno": result.get("errno", ""),
+            "cleanup_status": row["observation"].get("cleanup_status", "UNKNOWN"),
+            "comparison": row["comparison"],
+            "command_id": row["observation"].get("command_id") or "",
+        }
+        writer.writerow(record)
+    return stream.getvalue()
+
+
+def html_text(report):
+    esc = lambda value: html.escape(str(value), quote=True)
+    lines = [
+        "<!doctype html>", '<html lang="en"><meta charset="utf-8">',
+        "<title>GKI probe evidence</title>",
+        "<style>body{font:15px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem}"
+        "table{border-collapse:collapse;width:100%}th,td{border:1px solid #aaa;padding:.35rem;text-align:left}"
+        "th{background:#eee}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>",
+        "<h1>GKI probe evidence</h1>",
+        f"<p>Snapshot: <code>{esc(report['snapshot_id'])}</code>; "
+        f"run: <code>{esc(report['run_id'])}</code>; "
+        f"build match: <strong>{esc(report['build_match'])}</strong>.</p>",
+        "<p>Each observation covers one operation, subject and time. UNKNOWN means evidence is missing.</p>",
+        "<table><thead><tr><th>Probe</th><th>Subject</th><th>Operation</th><th>Static link</th>"
+        "<th>Binary</th><th>Device</th><th>Prediction</th><th>Observation</th>"
+        "<th>Context</th><th>Comparison</th></tr></thead><tbody>",
+    ]
+    for row in report["rows"]:
+        operation = row["operation"]["kind"] + (" " + row["operation"]["path"]
+                                                 if row["operation"].get("path") else "")
+        subject = row["subject"] + (":" + row["service_name"] if row["service_name"] else "")
+        cells = [row["probe_id"], subject, operation, row["static_mapping"],
+                 row["binary_inclusion"], row["runtime_presence"],
+                 row["access_prediction"]["state"], row["observation"]["status"],
+                 row["observation"].get("subject_match", "UNKNOWN"), row["comparison"]]
+        lines.append("<tr>" + "".join(f"<td>{esc(value)}</td>" for value in cells) + "</tr>")
+        detail = json.dumps({
+            "purpose": row["purpose"], "spec_evidence": row["evidence"],
+            "preconditions": row["preconditions"],
+            "static": row["static_evidence"], "object": row["device_object"],
+            "prediction": row["access_prediction"], "observation": row["observation"],
+            "command": row["command"],
+        }, ensure_ascii=False, indent=2)
+        lines.append(f'<tr><td colspan="10"><details><summary>Evidence for {esc(row["probe_id"])}</summary>'
+                     f"<pre>{esc(detail)}</pre></details></td></tr>")
+    lines.append("</tbody></table><h2>Limitations</h2><ul>")
+    lines.extend(f"<li>{esc(item)}</li>" for item in report["limitations"])
+    lines.append("</ul></html>")
+    return "\n".join(lines) + "\n"
+
+
+def write_report(catalog_path, snapshot_path, run_path, output_dir, *,
+                 analysis_path=None, prediction_path=None):
+    report = compose_report(catalog_path, snapshot_path, run_path,
+                            analysis_path=analysis_path, prediction_path=prediction_path)
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=False)
+    write_json(output / "report.json", report)
+    (output / "report.csv").write_text(csv_text(report), encoding="utf-8", newline="")
+    (output / "report.html").write_text(html_text(report), encoding="utf-8", newline="")
+    return report

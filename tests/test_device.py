@@ -1,5 +1,6 @@
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -30,9 +31,12 @@ class FakeAdb:
     def remote(self, key, command):
         data = {'boot_before': b'boot-1\n', 'boot_after': b'boot-1\n', 'kernel_release': b'6.1-test\n',
                 'kernel_machine': b'x86_64\n', 'selinux_before': b'Enforcing\n', 'selinux_after': b'Enforcing\n',
+                'kernel_notes': struct.pack('<III', 4, 20, 3) + b'GNU\0' + b'\xaa' * 20,
                 'policy_sha256': b'a'*64 + b'  /sys/fs/selinux/policy\n',
                 'subject_before': subject_text().encode(), 'subject_after': subject_text().encode(),
                 'loaded_modules': b'', 'enumerate:/dev': b'/dev\0/dev/null\0',
+                'ancestor_stat:/': b'41ed 0 0 0 0 9 5 0\n',
+                'ancestor_label:/': b'u:object_r:rootfs:s0\n',
                 'stat:/dev': b'41ed 0 0 0 0 1 5 0\n', 'stat:/dev/null': b'21b6 0 0 1 3 2 5 0\n',
                 'label:/dev': b'u:object_r:device:s0\n', 'label:/dev/null': b'u:object_r:null_device:s0\n',
                 'sysfs:/dev/null': b'/sys/devices/virtual/mem/null\n', 'driver:/dev/null': b'/sys/bus/test/drivers/null\n'}
@@ -66,6 +70,9 @@ class DeviceCollectorTests(unittest.TestCase):
         self.assertEqual(result['subjects'][0]['credentials']['Uid'], [2000]*4)
         self.assertEqual(result['subjects'][0]['role'], 'ADB_COLLECTOR_SAMPLE')
         self.assertEqual(result['device']['policy_sha256']['digest'], 'a'*64)
+        self.assertEqual(result['device']['kernel_build_id']['value'], 'aa'*20)
+        self.assertEqual(result['path_ancestors'][0]['path'], '/')
+        self.assertEqual(result['path_ancestors'][0]['presence'], 'PRESENT')
         node = next(o for o in result['objects'] if o['path'] == '/dev/null')
         self.assertEqual((node['presence'], node['kind'], node['major'], node['minor']), ('PRESENT','char',1,3))
         self.assertNotIn('build_match', result)

@@ -44,6 +44,37 @@ def main(argv=None):
     collect.add_argument("--duration", type=float, default=300, help="Overall collection timeout in seconds")
     collect.add_argument("--max-bytes", type=int, default=1024 * 1024, help="Maximum combined stdout/stderr per command")
     collect.add_argument("--max-objects", type=int, default=2000)
+    probe_build = sub.add_parser("probe-build", help="Build the bounded C probe with a selected host or Android NDK compiler")
+    probe_build.add_argument("--cc", required=True, help="Compiler executable; use an Android NDK target compiler for a device")
+    probe_build.add_argument("--output", type=Path, required=True)
+    probe_run = sub.add_parser("probe-run", help="Execute selected probes in the actual ADB shell context")
+    probe_run.add_argument("--snapshot", type=Path, required=True)
+    probe_run.add_argument("--catalog", type=Path, required=True)
+    probe_run.add_argument("--prediction", type=Path, required=True,
+                           help="Pre-run prediction file; its hash is frozen in run.json")
+    probe_run.add_argument("--runner", type=Path, required=True)
+    probe_run.add_argument("--build", type=Path, help="Build record containing the vmlinux SHA-256")
+    probe_run.add_argument("--vmlinux", type=Path, help="The exact vmlinux artifact recorded by --build")
+    probe_run.add_argument("--serial", required=True)
+    probe_run.add_argument("--adb", default="adb")
+    probe_run.add_argument("--output-dir", type=Path, required=True)
+    probe_run.add_argument("--allow-unverified-build", action="store_true",
+                           help="Run while the build-to-device match remains UNKNOWN; never marks it matched")
+    probe_run.add_argument("--confirm-precondition", action="append", default=[], metavar="PROBE_ID",
+                           help="Attest that the named probe's declared preconditions hold; repeat per probe")
+    probe_run.add_argument("--accept-state-change", action="append", default=[], metavar="PROBE_ID",
+                           help="Accept declared state changes for the named probe")
+    probe_predict = sub.add_parser("probe-predict", help="Freeze conservative direct-open predictions before execution")
+    probe_predict.add_argument("--catalog", type=Path, required=True)
+    probe_predict.add_argument("--snapshot", type=Path, required=True)
+    probe_predict.add_argument("--output", type=Path, required=True)
+    probe_report = sub.add_parser("probe-report", help="Join probe evidence into JSON, CSV and static HTML")
+    probe_report.add_argument("--catalog", type=Path, required=True)
+    probe_report.add_argument("--snapshot", type=Path, required=True)
+    probe_report.add_argument("--run", type=Path, required=True)
+    probe_report.add_argument("--analysis", type=Path)
+    probe_report.add_argument("--prediction", type=Path)
+    probe_report.add_argument("--output-dir", type=Path, required=True)
     ast = sub.add_parser("ast", help="Replay sanitized Clang commands and summarize ASTs")
     ast.add_argument("--build", type=Path, required=True)
     ast.add_argument("--output-dir", type=Path, required=True)
@@ -106,6 +137,30 @@ def main(argv=None):
                                     max_bytes=args.max_bytes, max_objects=args.max_objects)
             print(json.dumps(result['summary'], ensure_ascii=False))
             return 0 if result['status'] == 'COLLECTED_WITHIN_SCOPE' else 2
+        elif args.command == "probe-build":
+            from .probe import build_runner
+            print(json.dumps(build_runner(args.cc, args.output), ensure_ascii=False, indent=2))
+        elif args.command == "probe-run":
+            from .probe import run_shell_probes
+            result = run_shell_probes(args.snapshot, args.catalog, args.prediction, args.runner, args.output_dir,
+                                      adb=args.adb, serial=args.serial,
+                                      allow_unverified_build=args.allow_unverified_build,
+                                      build_path=args.build, vmlinux_path=args.vmlinux,
+                                      confirmed_preconditions=args.confirm_precondition,
+                                      accepted_state_changes=args.accept_state_change)
+            print(json.dumps({"status": result["status"], "summary": result["summary"],
+                              "build_match": result["build_match"]}, ensure_ascii=False))
+            return 0 if result["status"] == "COMPLETE" else 2
+        elif args.command == "probe-predict":
+            from .prediction import write_prediction
+            result = write_prediction(args.catalog, args.snapshot, args.output)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+        elif args.command == "probe-report":
+            from .probe_report import write_report
+            result = write_report(args.catalog, args.snapshot, args.run, args.output_dir,
+                                  analysis_path=args.analysis, prediction_path=args.prediction)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+            return 0 if result["run_status"] == "COMPLETE" else 2
         elif args.command == "ast":
             build_data, build_input = read_ast_build(args.build, output=args.output_dir,
                                                     timeout=args.timeout, evidence=args.evidence)

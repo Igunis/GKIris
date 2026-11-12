@@ -24,6 +24,8 @@ touch의 별도 clean 빌드에서 수집한 명령 2,867개의 AST와 정식 �
 | Python CLI와 계열별 추출·분석 모델 | 구현됨. 지원 패턴 밖의 경로는 미확인으로 남김 |
 | 제공 산출물·모듈 목록 | `inventory` 명령 구현. 패키지/릴리스별 근거를 보존하고 배치·로드 여부는 별도로 남김 |
 | AVD·기기 메타데이터 수집 | [`collect`](docs/runtime-collector.md) 구현·모의/로컬 검증. 실제 AVD 및 System·Radio 검증은 미완료 |
+| 선택적 정상 probe 실행 | [`probe-build`·`probe-run`](docs/runtime-probes.md) 초안 구현. C 실행기와 모의 ADB 검증; 실제 기기·빌드 대응 검증은 미완료 |
+| 직접 open 예측과 주체별 보고서 | [`probe-predict`·`probe-report`](docs/runtime-probes.md) 초안 구현. 미수집 정책 조건은 `UNKNOWN`, JSON·CSV·정적 HTML 출력 |
 | sky `common` 소스 후보 색인 | README 커밋 원본의 전체 색인·독립 검수 완료. 생성 JSON은 Git 제외 |
 | touch의 최종 `.config`와 기준 빌드 | 별도 clean run-003의 설정·DB·커널·모듈 산출물 해시 기록. 원본 DB 2,873개 중 수집 2,867개·소스 밖 생성 C 6개 제외 |
 | 전체 Clang AST 수집·정식 결합 | run-003 수집 2,867개 모두 OK, `ast-merge` VALID. 결합 전후 근거 대조 완료([완료 근거](docs/agent-state/recovery.md#완료한-단위와-시험)) |
@@ -66,4 +68,4 @@ python3 -m venv .venv
 
 빌드, 색인, AST, 분석 명령과 판정 상태의 의미는 [사용법](docs/phase1-analyzer.md)에 있다. 현재 작업과 미완료 항목은 [작업 요약](docs/WORK_SUMMARY.md), touch·sky의 분담은 [TODO](TODO.md)를 참고한다.
 
-외부 벤더 모듈, 실기기 실행, SELinux·DAC에 따른 주체별 접근 제어, ioctl 명령·인자 구조 복원은 1차 범위 밖이다. 이 단계의 완료 조건은 ‘모든 인터페이스를 증명’하는 것이 아니라, 조사한 범위와 누락·미확인 근거까지 재검토 가능하게 제시하는 것이다.
+과거 정적 분석 1차 범위는 외부 벤더 모듈, 실기기 실행, SELinux·DAC에 따른 주체별 접근 제어, ioctl 명령·인자 구조 복원을 포함하지 않았다. 현재 배포 준비에서는 기기 수집과 선택적 probe 실행을 추가하고 있으며, 실제 기기·System·Radio 검증과 접근제어 모델의 완료 여부는 [구현 완료 추적](docs/IMPLEMENTATION_STATUS.md)에 따로 기록한다.

@@ -2,7 +2,8 @@
 
 안드로이드 `android14-6.1` GKI `common`의 ARM64 및 AArch32 compat 경로를 대상으로, 사용자 공간 인터페이스 후보와 설정·핸들러·등록 경로의 근거를 분리해 기록하는 정적 분석기다. 현 단계의 결과는 **실기기 접근 가능성이나 취약점 영향 판정이 아니다.**
 
-**현재 통합 상태는 [2026-11-05 업데이트](docs/branch-update-20261105.md)를 먼저 보세요.**
+**현재 로컬 작업은 [구현 완료 추적](docs/IMPLEMENTATION_STATUS.md)과 [다음 세션 인계](docs/SESSION_HANDOFF.md)를 먼저 보세요.**
+이전 브랜치 통합 기록은 [2026-11-05 업데이트](docs/branch-update-20261105.md)에 있다.
 다른 세션에서 이어갈 때는 [다음 세션 인계](docs/SESSION_HANDOFF.md)를 읽는다.
 sky의 세부 결과는 [1차 제출 요약](docs/sky-submission.md)을 참고한다.
 자세한 근거는 [기술 인계](docs/sky-final-handoff.md)와 [작은 CLI 데모](docs/sky-demo.md)에 있다.
@@ -21,6 +22,8 @@ touch의 별도 clean 빌드에서 수집한 명령 2,867개의 AST와 정식 �
 | 항목 | 상태 |
 |---|---|
 | Python CLI와 계열별 추출·분석 모델 | 구현됨. 지원 패턴 밖의 경로는 미확인으로 남김 |
+| 제공 산출물·모듈 목록 | `inventory` 명령 구현. 패키지/릴리스별 근거를 보존하고 배치·로드 여부는 별도로 남김 |
+| AVD·기기 메타데이터 수집 | [`collect`](docs/runtime-collector.md) 구현·모의/로컬 검증. 실제 AVD 및 System·Radio 검증은 미완료 |
 | sky `common` 소스 후보 색인 | README 커밋 원본의 전체 색인·독립 검수 완료. 생성 JSON은 Git 제외 |
 | touch의 최종 `.config`와 기준 빌드 | 별도 clean run-003의 설정·DB·커널·모듈 산출물 해시 기록. 원본 DB 2,873개 중 수집 2,867개·소스 밖 생성 C 6개 제외 |
 | 전체 Clang AST 수집·정식 결합 | run-003 수집 2,867개 모두 OK, `ast-merge` VALID. 결합 전후 근거 대조 완료([완료 근거](docs/agent-state/recovery.md#완료한-단위와-시험)) |

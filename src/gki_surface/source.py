@@ -162,6 +162,35 @@ def macro_arguments(data: bytes, code: bytes, start: int):
     return None
 
 
+def initializer_entries(name, declaration, init, data, guards):
+    """Keep designated array elements separate, including inactive branches."""
+    if init.type != "initializer_list" or not any(n.type == "array_declarator" for n in nodes(declaration)):
+        return [(name, init, None)]
+    entries, next_index = [], "0"
+    for child in init.named_children:
+        if child.type == "comment":
+            continue
+        value, index = child, next_index
+        if child.type == "initializer_pair":
+            designators = [n for n in child.named_children if n.type.endswith("designator")]
+            if len(designators) != 1 or designators[0].type != "subscript_designator":
+                return [(name, init, None)]
+            index = text(designators[0], data)[1:-1].strip()
+            value = child.child_by_field_name("value")
+        if value is None or value.type != "initializer_list":
+            # Pointer arrays remain reference bridges, not struct elements.
+            return [(name, init, None)]
+        entries.append((f"{name}[{index}]", value, index))
+        try:
+            next_index = str(int(index, 0) + 1)
+        except ValueError:
+            next_index = f"({index}) + 1"
+        if node_guard(child, data, guards) != "1":
+            # A subsequent implicit index depends on whether this element exists.
+            next_index = "ARRAY_POSITION_UNRESOLVED_" + str(child.start_byte)
+    return entries or [(name, init, None)]
+
+
 def parse_file(path: str, data: bytes) -> dict:
     parser = Parser(Language(tree_sitter_c.language()))
     decoded = data.decode("utf-8", errors="replace")
@@ -184,7 +213,7 @@ def parse_file(path: str, data: bytes) -> dict:
             lines[number] = bytes(c if c in (10, 13) else 32 for c in line)
     normalized = b"\n".join(lines)
     # Kernel storage qualifiers are macros, not C syntax. Preserve offsets.
-    normalized = re.sub(rb"\b__(?:ro_after_init|read_mostly|initdata|initconst|exitdata|cacheline_aligned|cacheline_aligned_in_smp)\b",
+    normalized = re.sub(rb"\b__(?:ro_after_init|read_mostly|initdata|initconst|exitdata|maybe_unused|always_unused|cacheline_aligned|cacheline_aligned_in_smp)\b",
                         lambda m: b" " * len(m[0]), normalized)
     root = parser.parse(normalized).root_node
     result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
@@ -291,6 +320,18 @@ def parse_file(path: str, data: bytes) -> dict:
                     result["layouts"].append({"name": text(name_node, data), "fields": fields,
                         "path": path, "line": node.start_point.row + 1})
         if node.type == "declaration":
+            fn = owner(node)
+            if fn:
+                for item in node.named_children:
+                    if item.type != "init_declarator":
+                        continue
+                    value = item.child_by_field_name("value")
+                    if value and value.type != "initializer_list":
+                        result["assignments"].append({
+                            "left": declarator_name(item.child_by_field_name("declarator"), data),
+                            "right": text(value, data), "path": path, "line": item.start_point.row + 1,
+                            "offset": item.start_byte, "guard": node_guard(item, data, guards),
+                            "owner": fn["id"], "origin": "declaration_initializer"})
             type_node = node.child_by_field_name("type")
             type_text = text(type_node, data)
             match = re.search(r"\bstruct\s+(\w+)", type_text)
@@ -304,12 +345,8 @@ def parse_file(path: str, data: bytes) -> dict:
                 init = item.child_by_field_name("value")
                 if not name or not init:
                     continue
-                entries = [(name, init)]
-                if init.type == "initializer_list":
-                    nested = [c for c in init.named_children if c.type == "initializer_list"]
-                    if nested:
-                        entries = [(f"{name}[{i}]", value) for i, value in enumerate(nested)]
-                for entry_name, value in entries:
+                entries = initializer_entries(name, item.child_by_field_name("declarator"), init, data, guards)
+                for entry_name, value, array_index in entries:
                     fields = []
                     positional = []
                     if value.type == "initializer_list":
@@ -334,11 +371,14 @@ def parse_file(path: str, data: bytes) -> dict:
                     fn = owner(node)
                     obj = {"id": identity(path, entry_name, value.start_point.row + 1), "name": entry_name,
                            "base_name": name, "struct": struct, "path": path, "line": value.start_point.row + 1,
-                           "guard": node_guard(node, data, guards), "fields": fields,
+                           "guard": node_guard(value if array_index is not None else node, data, guards), "fields": fields,
                            "positional": positional,
                            "references": references(text(value, data)), "owner": fn["id"] if fn else None,
                            "static": bool(re.search(r"\bstatic\b", text(node, data).split("=", 1)[0])),
                            "origin": "tree_sitter"}
+                    if array_index is not None:
+                        obj["array_index"] = array_index
+                        obj["id"] = identity(path, entry_name, value.start_point.row + 1, value.start_byte)
                     # Model only a scalar kobj_attribute's direct Linux __ATTR_RO initializer.
                     declaration = item.child_by_field_name("declarator")
                     attr_ro = re.fullmatch(r"__ATTR_RO\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", text(value, data))
@@ -417,6 +457,18 @@ def parse_file(path: str, data: bytes) -> dict:
                                            "path": path, "line": node.start_point.row + 1,
                                            "offset": node.start_byte,
                                            "guard": node_guard(node, data, guards), "owner": fn["id"] if fn else None})
+
+    # Later initializers for the same array slot override earlier ones, including
+    # conditional declarations. Preserve the old source candidate with its guard.
+    later_elements = {}
+    for obj in reversed(result["objects"]):
+        if "array_index" not in obj:
+            continue
+        key = (obj["base_name"], obj["owner"], obj["array_index"])
+        original_guard = obj["guard"]
+        for later_guard in later_elements.get(key, []):
+            obj["guard"] = conjunction(obj["guard"], f"!({later_guard})")
+        later_elements.setdefault(key, []).append(original_guard)
 
     # Kernel declaration macros often recover as declarations/ERROR, not calls.
     # Parse their argument lists with TS when possible, and retain explicit failures.

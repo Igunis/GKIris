@@ -79,6 +79,8 @@ C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해
 다른 아키텍처와 호스트 도구는 대상 외로, Rust/assembly 의미 분석은 미지원으로 표시한다.
 지원 패턴이 없는 C/H 파일에는 `NO_MODELED_INTERFACE_PATTERN`을 기록한다.
 이는 그 파일에 인터페이스가 절대 없다는 증명이 아니다.
+읽기 또는 파싱 자체가 실패한 파일은 오류를 JSON에 보존하고 CLI 종료 코드 2를 반환한다.
+부분 색인이 생성돼도 정상 색인 완료로 간주하지 않는다.
 
 ### 3. 빌드 입력 수집
 
@@ -94,6 +96,24 @@ C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해
 결과는 `BUILD_NOT_VERIFIED`다. defconfig/fragment만 있을 때는 반드시
 `--config-kind fragment`를 지정한다. 이때 없는 설정을 `n`으로 단정하지 않는다.
 Git HEAD, 변경 목록과 diff를 수집하며, 색인에는 조사한 모든 소스의 내용 해시를 보존한다.
+
+제공된 산출물과 모듈 목록은 다음 명령으로 별도 수집한다. 이 명령은 커널을 빌드하지 않는다.
+
+```sh
+.venv/bin/gki-surface inventory --build output/phase1/build.json \
+  --artifact-dir /absolute/path/to/kernel_aarch64 \
+  --origin GKI --output output/phase1/inventory.json
+```
+
+`--artifact-dir`은 반복할 수 있고 생략하면 빌드 입력의 `artifacts`만 읽는다.
+`--origin`은 호출자가 지정한 출처(`GKI`, `VENDOR`, `OTHER`, 기본 `UNKNOWN`)이며
+파일에서 자동 검증한 제조사 판정이 아니다. 파일 해시·크기, 컴파일 명령의 TU,
+`.ko`/압축 모듈, `modules.order`, `modules.builtin`을 서로 다른 근거로 보관한다.
+tar 패키지는 디스크에 풀지 않고 읽는다. 링크와 비정규 항목은 목록에 남기고 따라가지 않는다.
+서로 다른 패키지·커널 릴리스의 모듈 기록을 합치지 않으므로 모듈 레코드 수는 고유 드라이버 수가 아니다.
+오류·메타데이터 충돌·기존 빌드 산출물의 해시 불일치는 진단과 종료 코드 2로 알린다.
+모듈 배치·로드 상태는 `UNKNOWN`, 인터페이스 연결은 `NOT_EVALUATED`로 남긴다.
+제공되지 않은 벤더 파일, TU와 모듈의 연결, 최종 syscall 심볼 연결은 이 목록으로 추정하지 않는다.
 
 ### 4. Clang 확인
 
@@ -126,6 +146,20 @@ AST 확인은 해당 TU의 타입·필드 연결 근거다. 소스 색인 전체
 ```
 
 AST 자료가 없으면 `--ast`를 생략한다. CLI는 성공 0, 항목 미발견 1, 입력/AST 오류 2를 반환한다.
+CLI의 AST 함수 근거는 출력 디렉터리 아래 임시 SQLite 색인으로 조회한다.
+AST 전체 함수를 Python 메모리에 한꺼번에 올리지 않지만, 소스 색인과 근거 그래프는 여전히 메모리가 필요하다.
+작업 완료 또는 예외 정리 시 임시 저장소를 제거한다. 강제 종료 뒤 남은 `.analysis-ast-*`는
+최종 증거가 아닌 임시 파일이며 실행 중인 작업이 없음을 확인한 뒤 정리할 수 있다.
+
+등록 경로는 기본적으로 호출별 4,096개, 전체 100,000개의 그래프 상태까지 탐색한다.
+`--registration-call-budget`과 `--registration-total-budget`에 양의 정수를 지정해 조정한다.
+결과 `registration_search`에 처리 호출 수·발견 상태 수·상한 진단을 기록한다.
+영향받는 후보에는 `REGISTRATION_SEARCH_RESOURCE_LIMIT` 사유를 추가하며,
+잘린 탐색의 차단 경로만으로 `KNOWN_PATHS_BLOCKED`를 부여하지 않는다.
+이미 찾은 경로의 근거와 설정 자체에 의한 제외는 보존한다.
+전체 상한에 걸리면 모든 후보의 추가 경로 검토가 필요하다고 보수적으로 표시한다.
+정상 종료 코드 0은 이 명시된 범위의 결과 생성 성공이며 모든 경로 탐색 완료를 뜻하지 않는다.
+
 모든 JSON은 `schema: gki-surface/1`과 `kind`를 가진다.
 분석기는 AST의 소스 루트·설정 해시·명령 ID/파일/소스 해시/모듈 구분을
 빌드 입력과 대조한다. 명령이 다르면 입력 오류로 중단한다. 개별 AST 근거는

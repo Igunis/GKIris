@@ -24,8 +24,16 @@ def markdown(analysis: dict) -> str:
               f"- Clang AST 확인: {summary.get('ast_ok', 0)}/{summary.get('ast_entries', 0)} 작업",
               f"- 타입별 간접 호출 그룹: {summary.get('dispatch_groups', 0)}개 (실제 객체 연결은 별도 확인 필요)",
               f"- 소스 함수 경로 탐색 상한 도달: {summary['bounded_graph_truncated']}",
+              f"- 등록 경로 자원 상한으로 추가 확인이 필요한 후보: {summary.get('registration_search_limited_interfaces', 0)}개",
               "", "빌드 포함 상태:", ""]
     lines.extend(f"- {state}: {count}" for state, count in sorted(summary.get("build_states", {}).items()))
+    search = analysis.get('registration_search', {})
+    if search:
+        lines += ["", "등록 경로 탐색 범위:", "",
+                  f"- 처리 호출: {search['calls_processed']}/{search['calls_total']}",
+                  f"- 발견 상태: {search['states']}/{search['total_state_budget']}, 호출별 상한 {search['call_state_budget']}",
+                  f"- 상한 진단 호출: {search['limited_calls']}, 전체 상한 도달: {search['global_limit_reached']}",
+                  "- 상한 이후 경로는 접근 불가로 판정하지 않는다. JSON의 registration_search에서 진단 위치를 확인한다."]
     lines += ["", "## 소스 처리 현황", ""]
     lines.extend(f"- {state}: {count}" for state, count in sorted(summary["file_statuses"].items()))
     lines += ["", f"- 파싱·매크로 진단: {summary['parse_diagnostics']}",

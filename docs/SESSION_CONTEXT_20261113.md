@@ -33,7 +33,9 @@ git -c core.sshCommand='ssh -p 443 -o HostName=ssh.github.com -o BatchMode=yes' 
 
 ## 검증과 로컬 산출물
 
-2026-11-13 WSL에서 Python 3.12.3, 아래 Clang과 대체 GKI 경로를 지정해 `tests` **386개**, `baselines` **9개**, `evaluation` **21개**, 합계 **416개**가 통과했다. `git diff --check`와 Python `compileall`도 통과했다. 최신 wheel `output/release-prep-20261113/dist-handoff/gki_surface-0.1.0-py3-none-any.whl`의 SHA-256은 `2bb416904a299a31eaaf7c0822f03e3e056937da541bc5ab6abfe5a6c70d6e98`이다. 별도 설치 후 Python 소스와 C 소스 25개 파일이 작업 트리와 바이트 단위로 일치했고, 설치본의 probe 관련 시험 19개와 CLI 도움말을 확인했다. 앞선 합성 CLI 입력은 도구 배선 시험이지 Android 실기기 증거가 아니다. 최신 시험 로그와 wheel은 `output/release-prep-20261113/`에 있으며 `output/`은 Git에 포함되지 않는다.
+2026-11-13 WSL에서 Python 3.12.3, 아래 Clang과 대체 GKI 경로를 지정해 `tests` **386개**, `baselines` **9개**, `evaluation` **21개**, 합계 **416개**가 통과했다. 당시 wheel `output/release-prep-20261113/dist-handoff/gki_surface-0.1.0-py3-none-any.whl`의 SHA-256은 `2bb416904a299a31eaaf7c0822f03e3e056937da541bc5ab6abfe5a6c70d6e98`이다. 앞선 합성 CLI 입력은 도구 배선 시험이지 Android 실기기 증거가 아니다. `output/`은 Git에 포함되지 않는다.
+
+**2026-11-15 갱신:** 접근제어 예측과 관측을 비교할 때 `EACCES`·`EPERM` 이외의 실패와 부팅 상태가 바뀐 run은 일치·불일치로 세지 않도록 수정했다. 전체 시험은 `tests` **388개**, `baselines` **9개**, `evaluation` **21개**, 합계 **418개**가 통과했다. 최신 wheel은 `output/release-prep-20261113/dist-20261115/gki_surface-0.1.0-py3-none-any.whl`, SHA-256 `8f384121b5a20aff4aee42274736c3a240473849d4ca9b263c1501e230b4651e`이다. 별도 설치본과 작업 트리의 Python·C 소스 25개 파일이 바이트 단위로 일치했고 설치본의 보고서 시험 7개가 통과했다. 합성 CLI 보고서는 JSON·CSV·HTML을 만들고 예상대로 `PARTIAL`/종료 코드 2를 반환했다. 로컬 로그는 `output/release-prep-20261113/{tests,baselines,evaluation}-20261115.log`에 있다.
 
 ```sh
 cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
@@ -49,7 +51,7 @@ PYTHONPATH=src /mnt/d/ssa_android_kernel/.venv/bin/python -m unittest discover -
 ## 아직 완료되지 않은 일
 
 1. 상위 계획서 `/mnt/d/ssa_android_kernel/android_gki_build_inventory_runtime_validation_plan_v4.md`의 1차 배포 범위와 배포 대상을 확정한다. 이 계획서는 Git 저장소 밖에 있다. 첫 통합 시연, 핵심 도구 완료, 사용자 목표 완료는 서로 다른 단계다. 이전 세션에서 실기기 shell 3개 장치+1개 syscall까지를 첫 배포로 볼지 System·Radio 실제 주체 검증까지 포함할지, 태그/wheel·GitHub Release·PyPI 중 어디에 배포할지 질문했으나 답은 없었다.
-2. Android NDK로 대상 ABI용 실행기를 빌드하고 실제 AVD/기기에서 새 snapshot, 빌드 대응, 예측, shell probe, 보고서를 한 흐름으로 검증한다. 현재 환경에는 ADB·AVD와 Android NDK가 없어 수행하지 못했다. Pixel 7 AVD 프로필 이름만으로 실제 Pixel 7 커널이나 ARM64 빌드 일치를 가정하지 않는다.
+2. Android NDK로 대상 ABI용 실행기를 빌드하고 실제 AVD/기기에서 새 snapshot, 빌드 대응, 예측, shell probe, 보고서를 한 흐름으로 검증한다. **2026-11-15 보충:** 작업 공간의 NDK r23 arm64 Clang을 찾아 실행기 교차 빌드는 완료했다. [실행 절차](runtime-probes.md)에 ABI·로더·해시 근거가 있다. 이 환경에서 ADB·AVD 연결은 확인되지 않아 기기 실행은 여전히 미완료다. Pixel 7 AVD 프로필 이름만으로 실제 Pixel 7 커널이나 ARM64 빌드 일치를 가정하지 않는다.
 3. 실제 System·Radio 서비스 문맥용 실행 경로와 자격 검증, SELinux 정책·ACL·seccomp 자료를 사용한 예측 검증이 필요하다. 현재 System·Radio는 실제 주체로 실행하지 않으며 명세만 허용한다.
 4. 사용자 지정 커널의 2,868 TU 전체 AST와 정식 결합, TU·모듈·인터페이스 및 바이너리 syscall 연결, 같은 소스 스냅샷을 사용한 독립 holdout 평가가 남았다. 과거 touch의 별도 `6612ef9…` 빌드 전체 AST 결과를 이 커널의 완료 증거로 옮기지 않는다.
 5. 범위와 입력이 정해지면 wheel·CLI·재현 기록을 다시 검증하고 릴리스 버전·태그·게시 위치를 결정한다. 현재 `0.1.0` wheel은 개발 검증용이고 실제 배포를 수행하지 않았다. 과거 `bpf/resolve_btfids` 오류 원인은 당시 원시 로그가 없어 여전히 미확정이다.

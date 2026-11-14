@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import html
 import json
 from collections import Counter
@@ -52,17 +53,21 @@ def _selected_analysis(path, target_ids):
     return selected
 
 
-def _comparison(prediction, observation):
+def _comparison(prediction, observation, *, state_changed=False):
+    if state_changed:
+        return "UNCOMPARABLE_STATE_CHANGED"
     if observation.get("subject_match") != "MATCHED":
         return "UNCOMPARABLE_SUBJECT"
     state = prediction.get("state", "UNKNOWN")
     observed = observation["status"]
-    if state == "ALLOW_IN_MODEL" and observed == "FAILURE":
-        return "DISAGREEMENT_CANDIDATE"
-    if state == "DENY_IN_MODEL" and observed == "SUCCESS":
-        return "DISAGREEMENT_CANDIDATE"
-    if state in {"ALLOW_IN_MODEL", "DENY_IN_MODEL"} and observed in {"SUCCESS", "FAILURE"}:
-        return "AGREES_WITH_MODEL"
+    if state in {"ALLOW_IN_MODEL", "DENY_IN_MODEL"}:
+        if observed == "SUCCESS":
+            return "AGREES_WITH_MODEL" if state == "ALLOW_IN_MODEL" else "DISAGREEMENT_CANDIDATE"
+        if observed == "FAILURE":
+            actual_errno = (observation.get("result") or {}).get("errno")
+            if actual_errno not in {errno.EACCES, errno.EPERM}:
+                return "UNCOMPARABLE_FAILURE_ERRNO"
+            return "AGREES_WITH_MODEL" if state == "DENY_IN_MODEL" else "DISAGREEMENT_CANDIDATE"
     return "UNCOMPARABLE"
 
 
@@ -116,6 +121,8 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
     analysis_hash = digest(Path(analysis_path)) if analysis_path else None
     objects = {row.get("path"): row for row in snapshot.get("objects", [])}
     commands = {row.get("id"): row for row in run.get("commands", [])}
+    state_changed = any(item.get("reason") == "STATE_CHANGED"
+                        for item in run.get("diagnostics", []))
     rows = []
     for spec in catalog["specs"]:
         operation = spec["operation"]
@@ -143,7 +150,7 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "runtime_presence": presence, "device_object": obj,
             "access_prediction": prediction, "observation": observed,
             "command": commands.get(observed.get("command_id")),
-            "comparison": _comparison(prediction, observed),
+            "comparison": _comparison(prediction, observed, state_changed=state_changed),
         })
     return {
         "schema": SCHEMA, "kind": "probe_report",
@@ -166,6 +173,7 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "Missing static target IDs, build linkage or policy predictions remain UNKNOWN.",
             "Observation results refer to one subject, ABI, operation and moment.",
             "Prediction/observation disagreement is a review candidate, not an attributed cause.",
+            "Only EACCES or EPERM failures are compared with access-control predictions; a boot change makes comparison unavailable.",
             "Run command IDs and raw output paths refer to the supplied probe-run directory.",
         ],
     }

@@ -49,7 +49,7 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 
 `prediction-001.json`은 수집기 자격 표본과 직접 열기의 경로 탐색·파일 mode 비트, SELinux enforcement, seccomp mode를 관측 전에 평가한다. POSIX ACL, SELinux allow 규칙, seccomp 필터 본문이 수집되지 않으면 관련 조건은 `UNKNOWN`이다. 현재 Android SELinux가 `Enforcing`이면 정책 digest만으로 허용을 추정하지 않는다. 명확한 소유자 mode 차단처럼 지원 조건이 입증된 경우에만 `DENY_IN_MODEL`을 기록한다. `ALLOW_IN_MODEL`도 모델 범위의 허용이며 드라이버 내부 검사나 실제 open 성공을 보장하지 않는다.
 
-`report-001/`에는 `report.json`, `report.csv`, `report.html`이 생성된다. 정적 소스 연결, 대상 바이너리 포함, 기기 노드 존재, 예측, 관측을 분리해 표시한다. 현재 정적 후보의 컴파일 근거만으로 실행 바이너리 포함을 확인하지 않으므로 이 축은 `UNKNOWN`으로 남는다. `EACCES`·`EPERM`만으로 거부 원인을 정하지 않으며, 예측·관측 불일치는 독립 검토 대상으로 표시한다.
+`report-001/`에는 `report.json`, `report.csv`, `report.html`이 생성된다. 정적 소스 연결, 대상 바이너리 포함, 기기 노드 존재, 예측, 관측을 분리해 표시한다. 현재 정적 후보의 컴파일 근거만으로 실행 바이너리 포함을 확인하지 않으므로 이 축은 `UNKNOWN`으로 남는다. `EACCES`·`EPERM`만으로 거부 원인을 정하지 않으며, 예측·관측 불일치는 독립 검토 대상으로 표시한다. 다른 errno의 실패와 부팅 상태가 바뀐 run은 접근제어 모델과의 일치·불일치를 판정하지 않는다.
 
 실행기 출력은 `gki-probe/1` 문맥·결과 두 JSON 줄이다. 문맥에는 같은 실행 프로세스의 UID/GID 네 값, supplementary groups, CapEff, SELinux context, seccomp mode, namespace와 PID가 들어간다. 수집기의 전후 자격 표본과 비교해 `MATCHED`·`MISMATCH`·`UNKNOWN`을 별도 기록한다. 이는 실제 System·Radio 서비스의 문맥 검증을 대신하지 않는다.
 
@@ -59,4 +59,4 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 
 ## 확인한 범위와 다음 단계
 
-2026-11-13 현재 호스트 C 컴파일러로 실행기를 빌드하고 로컬 `/dev/null`, 누락 경로, `getpid`, 경로 이탈 거부를 확인했다. 모의 ADB 통합 시험은 성공·실패·타임아웃·배포 실패·부팅 변화·자격 불일치를 구분한다. 예측과 보고서의 결정 경계·출처 불일치·HTML escape를 별도 시험했다. Android NDK 교차 빌드, 실제 ADB 접속, 빌드 대응, System·Radio 실행, 실제 정책 규칙에 대한 접근제어 예측은 아직 남아 있다.
+2026-11-13 호스트 C 컴파일러로 실행기를 빌드하고 로컬 `/dev/null`, 누락 경로, `getpid`, 경로 이탈 거부를 확인했다. 2026-11-15에는 작업 공간의 `environ/android-kernel-gki/prebuilts/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`으로 arm64-v8a 실행기를 교차 빌드했다. 산출물 SHA-256은 `ba5617d109705aba3b99ab120d4a33397ad8311c6834b2478abe9705a83e8bf6`이며 `file`과 `readelf`에서 AArch64 ELF64 PIE, `/system/bin/linker64`를 확인했다. 이 바이너리는 `output/release-prep-20261113/android-arm64/gki-probe`에만 있고 Git에는 포함되지 않는다. 모의 ADB 통합 시험은 성공·실패·타임아웃·배포 실패·부팅 변화·자격 불일치를 구분한다. 예측과 보고서의 결정 경계·출처 불일치·HTML escape를 별도 시험했다. 실제 ADB 접속, 기기에서의 실행 및 빌드 대응, System·Radio 실행, 실제 정책 규칙에 대한 접근제어 예측은 아직 남아 있다.

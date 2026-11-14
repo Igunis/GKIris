@@ -117,6 +117,41 @@ class ProbeReportTests(unittest.TestCase):
                               analysis_path=self.analysis_path)
         self.assertEqual(report["rows"][0]["static_mapping"], "INCOMPATIBLE")
 
+    def test_only_access_denial_errno_is_compared_with_access_model(self):
+        cases = [
+            ("DENY_IN_MODEL", "FAILURE", 13, "AGREES_WITH_MODEL"),
+            ("DENY_IN_MODEL", "FAILURE", 16, "UNCOMPARABLE_FAILURE_ERRNO"),
+            ("ALLOW_IN_MODEL", "FAILURE", 1, "DISAGREEMENT_CANDIDATE"),
+            ("ALLOW_IN_MODEL", "FAILURE", 2, "UNCOMPARABLE_FAILURE_ERRNO"),
+            ("ALLOW_IN_MODEL", "SUCCESS", 0, "AGREES_WITH_MODEL"),
+            ("DENY_IN_MODEL", "SUCCESS", 0, "DISAGREEMENT_CANDIDATE"),
+        ]
+        for number, (predicted, observed, actual_errno, expected) in enumerate(cases):
+            with self.subTest(predicted=predicted, observed=observed, actual_errno=actual_errno):
+                prediction = read_json(self.prediction_path, "prediction")
+                prediction["predictions"][0]["state"] = predicted
+                write_json(self.prediction_path, prediction)
+                self.run["observations"][0]["status"] = observed
+                self.run["observations"][0]["result"] = {
+                    "raw_return": -1 if observed == "FAILURE" else 3,
+                    "errno": actual_errno, "cleanup_errno": 0,
+                }
+                write_json(self.run_path, self.run)
+                report = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                                      self.root / f"report-{number}", prediction_path=self.prediction_path)
+                self.assertEqual(report["rows"][0]["comparison"], expected)
+                self.assertEqual(report["summary"]["disagreement_candidates"],
+                                 int(expected == "DISAGREEMENT_CANDIDATE"))
+
+    def test_boot_change_prevents_model_comparison(self):
+        self.run["status"] = "PARTIAL"
+        self.run["diagnostics"] = [{"reason": "STATE_CHANGED", "command_id": "command-00002"}]
+        write_json(self.run_path, self.run)
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path, self.output,
+                              prediction_path=self.prediction_path)
+        self.assertEqual(report["rows"][0]["comparison"], "UNCOMPARABLE_STATE_CHANGED")
+        self.assertEqual(report["summary"]["disagreement_candidates"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

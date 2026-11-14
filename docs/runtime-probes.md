@@ -60,3 +60,5 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 ## 확인한 범위와 다음 단계
 
 2026-11-13 호스트 C 컴파일러로 실행기를 빌드하고 로컬 `/dev/null`, 누락 경로, `getpid`, 경로 이탈 거부를 확인했다. 2026-11-15에는 작업 공간의 `environ/android-kernel-gki/prebuilts/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`으로 arm64-v8a 실행기를 교차 빌드했다. 산출물 SHA-256은 `ba5617d109705aba3b99ab120d4a33397ad8311c6834b2478abe9705a83e8bf6`이며 `file`과 `readelf`에서 AArch64 ELF64 PIE, `/system/bin/linker64`를 확인했다. 이 바이너리는 `output/release-prep-20261113/android-arm64/gki-probe`에만 있고 Git에는 포함되지 않는다. 모의 ADB 통합 시험은 성공·실패·타임아웃·배포 실패·부팅 변화·자격 불일치를 구분한다. 예측과 보고서의 결정 경계·출처 불일치·HTML escape를 별도 시험했다. 실제 ADB 접속, 기기에서의 실행 및 빌드 대응, System·Radio 실행, 실제 정책 규칙에 대한 접근제어 예측은 아직 남아 있다.
+
+같은 날 후속 수정에서 실행기 자체의 alarm을 장치 FD 정리와 결과 출력까지 유지했다. 호스트에서 `close`를 의도적으로 지연시키는 링커 시험은 1초 제한에서 종료 코드 124를 확인했다. 수정한 C 소스의 Android arm64-v8a 재빌드 산출물은 `output/release-prep-20261115/timeout-arm64/gki-probe`, SHA-256 `546ab1cf079cd37ba53ea0de8bc3a07446d73a68d26ae10cc7bf281e924fcd2d`다. 실제 Android 기기에서의 제한 시간 동작은 아직 검증하지 않았다.

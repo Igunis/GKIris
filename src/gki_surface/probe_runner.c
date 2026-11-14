@@ -246,7 +246,6 @@ int main(int argc, char **argv) {
     long value = is_open ? open_device_without_symlinks(argv[3], flags)
                          : syscall(SYS_getpid);
     int operation_errno = value == -1 ? errno : 0;
-    alarm(0);
     int cleanup_errno = 0;
     if (is_open && value >= 0 && close((int)value) != 0) cleanup_errno = errno;
     if (clock_gettime(CLOCK_MONOTONIC, &after) != 0) return 70;
@@ -258,5 +257,7 @@ int main(int argc, char **argv) {
     json_string(argv[2]);
     printf(",\"raw_return\":%ld,\"errno\":%d,\"elapsed_ns\":%lld,\"cleanup_errno\":%d}\n",
            value, operation_errno, elapsed_ns, cleanup_errno);
-    return fflush(stdout) == 0 ? 0 : 74;
+    int flushed = fflush(stdout);
+    alarm(0);
+    return flushed == 0 ? 0 : 74;
 }

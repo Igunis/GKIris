@@ -1,7 +1,11 @@
+import importlib.resources
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -159,6 +163,45 @@ class ProbeTests(unittest.TestCase):
             result = json.loads(no_follow.stdout.splitlines()[1])
             self.assertEqual(result["raw_return"], -1)
             self.assertIn(result["errno"], {20, 40})  # ENOTDIR or ELOOP
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "GNU linker wrapping is required")
+    def test_runner_timeout_covers_device_close(self):
+        shim = self.root / "slow-close.c"
+        shim.write_text("""
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+int __real_close(int fd);
+int __wrap_close(int fd) {
+    struct stat details;
+    if (fstat(fd, &details) == 0 && S_ISCHR(details.st_mode)) {
+        const char *marker = getenv("GKI_CLOSE_MARKER");
+        if (marker) {
+            int marker_fd = open(marker, O_WRONLY | O_CREAT | O_EXCL, 0600);
+            if (marker_fd >= 0) __real_close(marker_fd);
+        }
+        sleep(3);
+    }
+    return __real_close(fd);
+}
+""")
+        runner = self.root / "slow-close-runner"
+        source = importlib.resources.files("gki_surface").joinpath("probe_runner.c")
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), str(shim), "-Wl,--wrap=close", "-o", str(runner)],
+                       capture_output=True, check=True, timeout=30)
+        marker = self.root / "device-close-started"
+        environment = os.environ.copy()
+        environment["GKI_CLOSE_MARKER"] = str(marker)
+        started = time.monotonic()
+        completed = subprocess.run([str(runner), "slow-close", "openat", "/dev/null",
+                                    "read", "1", "1"], capture_output=True, timeout=3,
+                                   env=environment)
+        self.assertEqual(completed.returncode, 124)
+        self.assertTrue(marker.is_file())
+        self.assertLess(time.monotonic() - started, 2.5)
+        self.assertNotIn(b'"type":"result"', completed.stdout)
 
     def test_catalog_requires_evidence_preconditions_and_safe_operation(self):
         validate_spec(self.specs[0])

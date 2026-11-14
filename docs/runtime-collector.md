@@ -22,7 +22,7 @@ PYTHONPATH=src .venv-local/bin/python -m gki_surface.cli collect \
 ## 결과와 해석
 
 - `snapshot.json`: 조사 범위, 시작·종료 시각, 기기 식별, 부팅 ID 전후, 객체 메타데이터, 수집기 자격 표본과 누락·충돌 사유.
-- `commands.jsonl`: 명령별 argv, 종료 코드, 실행 시간, 제한, 출력 파일 해시. 완료된 명령마다 추가하며 중단된 명령도 정리 후 기록한다.
+- `commands.jsonl`: 명령별 argv, 종료 코드, 실행 시간, 제한, 출력 파일 해시와 `reap_status`. 완료된 명령마다 추가하며 중단된 명령도 정리 후 기록한다. 시간·출력 제한에 걸린 프로세스는 종료를 요청한 뒤 최대 2초만 기다리고, 종료 확인 실패는 `UNCONFIRMED`로 남긴다.
 - `raw/`: 명령별 stdout·stderr 원문. 타임아웃이나 출력 제한은 잘린 상태로 표시한다.
 
 객체는 종류, mode, UID/GID, inode, filesystem device, major/minor, SELinux 라벨을 기록한다. 지정한 `/dev` root의 상위 디렉터리도 `path_ancestors`에 별도로 기록해 직접 open의 경로 탐색 검토에 쓴다. 문자·블록 장치의 sysfs 및 driver 경로는 별도 관측이다. 메타데이터 읽기 성공은 `PRESENT`, 실패는 `UNKNOWN`이며 `ENOENT`처럼 보이는 오류 문구만으로 `ABSENT`를 추정하지 않는다. 링크와 장치 노드 존재는 드라이버 기능의 실행 성공을 뜻하지 않는다.

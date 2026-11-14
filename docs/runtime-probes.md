@@ -45,7 +45,7 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 
 ## 기록과 판정
 
-`run.json`은 catalog·snapshot·실행기 SHA-256, ABI, 부팅 ID 대조, 각 probe의 실제 자격·반환값·errno·정리 상태를 저장한다. `commands.jsonl`과 `raw/`에는 ADB 배포, 실행, 삭제 명령과 원시 stdout/stderr를 남긴다. 실행기는 `/data/local/tmp`의 무작위 이름으로 배포하고 실행 뒤 삭제를 시도한다. 삭제 실패는 진단으로 기록한다.
+`run.json`은 catalog·snapshot·실행기 SHA-256, ABI, 부팅 ID 대조, 각 probe의 실제 자격·반환값·errno·정리 상태를 저장한다. `commands.jsonl`과 `raw/`에는 ADB 배포, 실행, 삭제 명령과 원시 stdout/stderr를 남긴다. 명령 제한 시간 후 프로세스 종료를 2초 안에 확인하지 못하면 `reap_status=UNCONFIRMED`가 기록된다. 실행기는 `/data/local/tmp`의 무작위 이름으로 배포하고 실행 뒤 삭제를 시도한다. 삭제 실패는 진단으로 기록한다.
 
 `prediction-001.json`은 수집기 자격 표본과 직접 열기의 경로 탐색·파일 mode 비트, SELinux enforcement, seccomp mode를 관측 전에 평가한다. POSIX ACL, SELinux allow 규칙, seccomp 필터 본문이 수집되지 않으면 관련 조건은 `UNKNOWN`이다. 현재 Android SELinux가 `Enforcing`이면 정책 digest만으로 허용을 추정하지 않는다. 명확한 소유자 mode 차단처럼 지원 조건이 입증된 경우에만 `DENY_IN_MODEL`을 기록한다. `ALLOW_IN_MODEL`도 모델 범위의 허용이며 드라이버 내부 검사나 실제 open 성공을 보장하지 않는다.
 

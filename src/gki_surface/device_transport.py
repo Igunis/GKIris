@@ -44,6 +44,7 @@ class AdbTransport:
         started, start = utc_now(), time.monotonic()
         data = {'stdout': bytearray(), 'stderr': bytearray()}
         state, code, error, process, interrupted = 'OK', None, None, None, None
+        reap_status = 'NOT_STARTED'
         try:
             process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, start_new_session=True)
@@ -86,7 +87,12 @@ class AdbTransport:
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                code = process.wait()
+                try:
+                    code = process.wait(timeout=2)
+                    reap_status = 'REAPED'
+                except subprocess.TimeoutExpired:
+                    reap_status = 'UNCONFIRMED'
+                    error = (error + '; ' if error else '') + 'Process did not exit within 2 seconds after termination'
                 process.stdout.close()
                 process.stderr.close()
         if state == 'OK' and code != 0:
@@ -95,6 +101,7 @@ class AdbTransport:
                   'started_utc': started, 'finished_utc': utc_now(),
                   'elapsed_seconds': round(time.monotonic() - start, 6),
                   'status': state, 'exit_code': code, 'error': error,
+                  'reap_status': reap_status,
                   'timeout_seconds': self.timeout, 'max_bytes': self.max_bytes}
         for stream, body in data.items():
             path = prefix.with_suffix('.' + stream)

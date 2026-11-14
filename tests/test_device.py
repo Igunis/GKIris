@@ -178,9 +178,27 @@ class AdbTransportTests(unittest.TestCase):
         transport = self.transport(timeout=0.1, max_bytes=100)
         timed, _ = transport.run('timeout', [sys.executable, '-c', 'import time; time.sleep(60)'])
         self.assertEqual(timed['status'], 'TIMEOUT')
+        self.assertEqual(timed['reap_status'], 'REAPED')
         limited, _ = transport.run('limit', [sys.executable, '-c', 'print("x"*10000)'])
         self.assertEqual(limited['status'], 'OUTPUT_LIMIT')
         self.assertEqual(limited['stdout']['size'] + limited['stderr']['size'], 100)
+
+    def test_reap_timeout_is_journaled_without_unbounded_wait(self):
+        transport = self.transport(timeout=0.1)
+        original_wait = subprocess.Popen.wait
+
+        def unconfirmed_wait(process, timeout=None):
+            result = original_wait(process, timeout=timeout)
+            if timeout == 2:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            return result
+
+        with patch.object(subprocess.Popen, 'wait', new=unconfirmed_wait):
+            record, _ = transport.run('reap', [sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.assertEqual(record['status'], 'TIMEOUT')
+        self.assertEqual(record['reap_status'], 'UNCONFIRMED')
+        self.assertIn('did not exit within 2 seconds', record['error'])
+        self.assertEqual(json.loads((self.root / 'commands.jsonl').read_text()), record)
 
     def test_missing_adb_and_invalid_options_are_explicit(self):
         transport = self.transport()

@@ -5,8 +5,9 @@ import csv
 import errno
 import html
 import json
+import re
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import ijson
 
@@ -15,6 +16,7 @@ from .probe import read_catalog
 
 OBSERVATION_STATES = {"SUCCESS", "FAILURE", "TIMEOUT", "SKIPPED", "TOOL_ERROR"}
 PREDICTION_STATES = {"ALLOW_IN_MODEL", "DENY_IN_MODEL", "UNKNOWN", "ANALYSIS_ERROR"}
+RAW_LIMIT = 16 * 1024 * 1024
 
 
 def _selected_analysis(path, target_ids):
@@ -53,13 +55,66 @@ def _selected_analysis(path, target_ids):
     return selected
 
 
-def _comparison(prediction, observation, *, state_changed=False):
+def _raw_evidence(run_path, command, probe_id, observation_status):
+    if command is None:
+        return {"state": "MISSING_COMMAND", "streams": {}}
+    command_number = re.fullmatch(r"command-([0-9]{5})", str(command.get("id")))
+    if (command_number is None or command.get("key") != "probe:" + probe_id or
+            (observation_status in {"SUCCESS", "FAILURE"} and command.get("status") != "OK")):
+        return {"state": "COMMAND_MISMATCH", "streams": {}}
+    root = Path(run_path).parent.resolve()
+    streams = {}
+    for name in ("stdout", "stderr"):
+        record = command.get(name)
+        if not isinstance(record, dict):
+            streams[name] = {"state": "INVALID_RECORD"}
+            continue
+        value, expected_hash, expected_size = (record.get(key) for key in ("path", "sha256", "size"))
+        if (not isinstance(value, str) or not value or "\\" in value or
+                not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash) or
+                type(expected_size) is not int or not 0 <= expected_size <= RAW_LIMIT):
+            streams[name] = {"state": "INVALID_RECORD", "path": value}
+            continue
+        relative = PurePosixPath(value)
+        if (relative.is_absolute() or relative.as_posix() != value or
+                value != f"raw/{command_number[1]}.{name}"):
+            streams[name] = {"state": "INVALID_PATH", "path": value}
+            continue
+        path = root
+        try:
+            for part in relative.parts:
+                path = path / part
+                if path.is_symlink():
+                    raise ValueError("Symlink in raw evidence path")
+            actual_size = path.stat().st_size
+            if not path.is_file():
+                streams[name] = {"state": "INVALID_PATH", "path": value}
+            elif actual_size != expected_size or digest(path) != expected_hash:
+                streams[name] = {"state": "MISMATCH", "path": value}
+            else:
+                streams[name] = {"state": "VERIFIED", "path": value}
+        except FileNotFoundError:
+            streams[name] = {"state": "MISSING", "path": value}
+        except ValueError:
+            streams[name] = {"state": "INVALID_PATH", "path": value}
+        except OSError:
+            streams[name] = {"state": "UNREADABLE", "path": value}
+    states = {item["state"] for item in streams.values()}
+    return {"state": "VERIFIED" if states == {"VERIFIED"} else
+            next(state for state in ("INVALID_RECORD", "INVALID_PATH", "MISSING",
+                                      "UNREADABLE", "MISMATCH") if state in states),
+            "streams": streams}
+
+
+def _comparison(prediction, observation, *, state_changed=False, raw_evidence=None):
     if state_changed:
         return "UNCOMPARABLE_STATE_CHANGED"
     if observation.get("subject_match") != "MATCHED":
         return "UNCOMPARABLE_SUBJECT"
     state = prediction.get("state", "UNKNOWN")
     observed = observation["status"]
+    if observed in {"SUCCESS", "FAILURE"} and raw_evidence != "VERIFIED":
+        return "UNCOMPARABLE_RAW_EVIDENCE"
     if state in {"ALLOW_IN_MODEL", "DENY_IN_MODEL"}:
         if observed == "SUCCESS":
             return "AGREES_WITH_MODEL" if state == "ALLOW_IN_MODEL" else "DISAGREEMENT_CANDIDATE"
@@ -128,6 +183,10 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
         operation = spec["operation"]
         path = operation.get("path")
         observed = observations[spec["id"]]
+        command = commands.get(observed.get("command_id"))
+        raw_evidence = (_raw_evidence(run_path, command, spec["id"], observed["status"])
+                        if observed["status"] != "SKIPPED" else
+                        {"state": "NOT_APPLICABLE", "streams": {}})
         prediction = predictions.get(spec["id"], {"state": "UNKNOWN", "reasons": ["NO_PREDICTION"]})
         target = static.get(spec.get("target_id"))
         compatible = _compatible_target(operation, target)
@@ -149,8 +208,9 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "binary_inclusion": "UNKNOWN",
             "runtime_presence": presence, "device_object": obj,
             "access_prediction": prediction, "observation": observed,
-            "command": commands.get(observed.get("command_id")),
-            "comparison": _comparison(prediction, observed, state_changed=state_changed),
+            "command": command, "raw_evidence": raw_evidence,
+            "comparison": _comparison(prediction, observed, state_changed=state_changed,
+                                      raw_evidence=raw_evidence["state"]),
         })
     return {
         "schema": SCHEMA, "kind": "probe_report",
@@ -166,6 +226,7 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "observations": dict(Counter(row["observation"]["status"] for row in rows)),
             "runtime_presence": dict(Counter(row["runtime_presence"] for row in rows)),
             "static_mapping": dict(Counter(row["static_mapping"] for row in rows)),
+            "raw_evidence": dict(Counter(row["raw_evidence"]["state"] for row in rows)),
             "disagreement_candidates": sum(row["comparison"] == "DISAGREEMENT_CANDIDATE" for row in rows),
         },
         "rows": rows,
@@ -175,6 +236,7 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "Prediction/observation disagreement is a review candidate, not an attributed cause.",
             "Only EACCES or EPERM failures are compared with access-control predictions; a boot change makes comparison unavailable.",
             "Run command IDs and raw output paths refer to the supplied probe-run directory.",
+            "Raw output hashes check bundle consistency, not the authenticity of a separately edited run record.",
         ],
     }
 
@@ -185,7 +247,7 @@ def csv_text(report):
     fields = ("probe_id", "probe_version", "subject", "operation", "path",
               "static_mapping", "source_build_state", "binary_inclusion",
               "runtime_presence", "prediction", "observation", "subject_match",
-              "errno", "cleanup_status", "comparison", "command_id")
+              "errno", "cleanup_status", "raw_evidence", "comparison", "command_id")
     writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for row in report["rows"]:
@@ -205,6 +267,7 @@ def csv_text(report):
             "subject_match": row["observation"].get("subject_match", "UNKNOWN"),
             "errno": result.get("errno", ""),
             "cleanup_status": row["observation"].get("cleanup_status", "UNKNOWN"),
+            "raw_evidence": row["raw_evidence"]["state"],
             "comparison": row["comparison"],
             "command_id": row["observation"].get("command_id") or "",
         }
@@ -227,7 +290,7 @@ def html_text(report):
         "<p>Each observation covers one operation, subject and time. UNKNOWN means evidence is missing.</p>",
         "<table><thead><tr><th>Probe</th><th>Subject</th><th>Operation</th><th>Static link</th>"
         "<th>Binary</th><th>Device</th><th>Prediction</th><th>Observation</th>"
-        "<th>Context</th><th>Comparison</th></tr></thead><tbody>",
+        "<th>Context</th><th>Raw evidence</th><th>Comparison</th></tr></thead><tbody>",
     ]
     for row in report["rows"]:
         operation = row["operation"]["kind"] + (" " + row["operation"]["path"]
@@ -236,16 +299,17 @@ def html_text(report):
         cells = [row["probe_id"], subject, operation, row["static_mapping"],
                  row["binary_inclusion"], row["runtime_presence"],
                  row["access_prediction"]["state"], row["observation"]["status"],
-                 row["observation"].get("subject_match", "UNKNOWN"), row["comparison"]]
+                 row["observation"].get("subject_match", "UNKNOWN"),
+                 row["raw_evidence"]["state"], row["comparison"]]
         lines.append("<tr>" + "".join(f"<td>{esc(value)}</td>" for value in cells) + "</tr>")
         detail = json.dumps({
             "purpose": row["purpose"], "spec_evidence": row["evidence"],
             "preconditions": row["preconditions"],
             "static": row["static_evidence"], "object": row["device_object"],
             "prediction": row["access_prediction"], "observation": row["observation"],
-            "command": row["command"],
+            "command": row["command"], "raw_evidence": row["raw_evidence"],
         }, ensure_ascii=False, indent=2)
-        lines.append(f'<tr><td colspan="10"><details><summary>Evidence for {esc(row["probe_id"])}</summary>'
+        lines.append(f'<tr><td colspan="11"><details><summary>Evidence for {esc(row["probe_id"])}</summary>'
                      f"<pre>{esc(detail)}</pre></details></td></tr>")
     lines.append("</tbody></table><h2>Limitations</h2><ul>")
     lines.extend(f"<li>{esc(item)}</li>" for item in report["limitations"])

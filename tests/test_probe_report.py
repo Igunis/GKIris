@@ -48,6 +48,12 @@ class ProbeReportTests(unittest.TestCase):
         write_json(self.catalog_path, self.catalog)
         write_json(self.snapshot_path, self.snapshot)
         write_json(self.analysis_path, self.analysis)
+        raw = self.root / "raw"
+        raw.mkdir()
+        self.stdout_path = raw / "00001.stdout"
+        self.stderr_path = raw / "00001.stderr"
+        self.stdout_path.write_bytes(b'probe context and result\n')
+        self.stderr_path.write_bytes(b'')
         self.run = {
             "schema": SCHEMA, "kind": "probe_run", "id": "run-one", "status": "COMPLETE",
             "catalog_sha256": digest(self.catalog_path),
@@ -57,8 +63,11 @@ class ProbeReportTests(unittest.TestCase):
             "observations": [{"probe_id": "null-open", "status": "SUCCESS",
                               "subject_match": "MATCHED", "command_id": "command-00001",
                               "result": {"raw_return": 3, "errno": 0, "cleanup_errno": 0}}],
-            "commands": [{"id": "command-00001", "key": "probe:null-open",
-                          "stdout": {"path": "raw/00001.stdout", "sha256": "a" * 64}}],
+            "commands": [{"id": "command-00001", "key": "probe:null-open", "status": "OK",
+                          "stdout": {"path": "raw/00001.stdout", "sha256": digest(self.stdout_path),
+                                     "size": self.stdout_path.stat().st_size},
+                          "stderr": {"path": "raw/00001.stderr", "sha256": digest(self.stderr_path),
+                                     "size": 0}}],
         }
         write_json(self.run_path, self.run)
         write_json(self.prediction_path, {
@@ -78,10 +87,13 @@ class ProbeReportTests(unittest.TestCase):
         self.assertEqual(row["binary_inclusion"], "UNKNOWN")
         self.assertEqual(row["runtime_presence"], "PRESENT")
         self.assertEqual(row["comparison"], "DISAGREEMENT_CANDIDATE")
+        self.assertEqual(row["raw_evidence"]["state"], "VERIFIED")
         self.assertEqual(row["command"]["id"], "command-00001")
         self.assertEqual(read_json(self.output / "report.json", "probe_report"), report)
         with (self.output / "report.csv").open(newline="", encoding="utf-8") as stream:
-            self.assertEqual(next(csv.DictReader(stream))["observation"], "SUCCESS")
+            csv_row = next(csv.DictReader(stream))
+            self.assertEqual(csv_row["observation"], "SUCCESS")
+            self.assertEqual(csv_row["raw_evidence"], "VERIFIED")
         document = (self.output / "report.html").read_text()
         self.assertIn("&lt;script&gt;", document)
         self.assertNotIn("<script>", document)
@@ -151,6 +163,35 @@ class ProbeReportTests(unittest.TestCase):
                               prediction_path=self.prediction_path)
         self.assertEqual(report["rows"][0]["comparison"], "UNCOMPARABLE_STATE_CHANGED")
         self.assertEqual(report["summary"]["disagreement_candidates"], 0)
+
+    def test_changed_or_missing_raw_output_cannot_support_comparison(self):
+        for state in ("MISMATCH", "MISSING"):
+            with self.subTest(state=state):
+                if state == "MISMATCH":
+                    self.stdout_path.write_bytes(b'changed after probe')
+                else:
+                    self.stdout_path.unlink()
+                report = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                                      self.root / f"report-{state}", prediction_path=self.prediction_path)
+                self.assertEqual(report["rows"][0]["raw_evidence"]["state"], state)
+                self.assertEqual(report["rows"][0]["comparison"], "UNCOMPARABLE_RAW_EVIDENCE")
+                self.assertEqual(report["summary"]["disagreement_candidates"], 0)
+
+    def test_raw_path_cannot_escape_run_directory(self):
+        self.run["commands"][0]["stdout"]["path"] = "../outside"
+        write_json(self.run_path, self.run)
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path, self.output,
+                              prediction_path=self.prediction_path)
+        self.assertEqual(report["rows"][0]["raw_evidence"]["state"], "INVALID_PATH")
+        self.assertEqual(report["rows"][0]["comparison"], "UNCOMPARABLE_RAW_EVIDENCE")
+
+    def test_other_command_output_cannot_support_probe_observation(self):
+        self.run["commands"][0]["key"] = "push_runner"
+        write_json(self.run_path, self.run)
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path, self.output,
+                              prediction_path=self.prediction_path)
+        self.assertEqual(report["rows"][0]["raw_evidence"]["state"], "COMMAND_MISMATCH")
+        self.assertEqual(report["rows"][0]["comparison"], "UNCOMPARABLE_RAW_EVIDENCE")
 
 
 if __name__ == "__main__":

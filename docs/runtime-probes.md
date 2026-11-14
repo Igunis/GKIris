@@ -49,7 +49,7 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 
 `prediction-001.json`은 수집기 자격 표본과 직접 열기의 경로 탐색·파일 mode 비트, SELinux enforcement, seccomp mode를 관측 전에 평가한다. POSIX ACL, SELinux allow 규칙, seccomp 필터 본문이 수집되지 않으면 관련 조건은 `UNKNOWN`이다. 현재 Android SELinux가 `Enforcing`이면 정책 digest만으로 허용을 추정하지 않는다. 명확한 소유자 mode 차단처럼 지원 조건이 입증된 경우에만 `DENY_IN_MODEL`을 기록한다. `ALLOW_IN_MODEL`도 모델 범위의 허용이며 드라이버 내부 검사나 실제 open 성공을 보장하지 않는다.
 
-`report-001/`에는 `report.json`, `report.csv`, `report.html`이 생성된다. 정적 소스 연결, 대상 바이너리 포함, 기기 노드 존재, 예측, 관측을 분리해 표시한다. 현재 정적 후보의 컴파일 근거만으로 실행 바이너리 포함을 확인하지 않으므로 이 축은 `UNKNOWN`으로 남는다. `EACCES`·`EPERM`만으로 거부 원인을 정하지 않으며, 예측·관측 불일치는 독립 검토 대상으로 표시한다. 다른 errno의 실패와 부팅 상태가 바뀐 run은 접근제어 모델과의 일치·불일치를 판정하지 않는다.
+`report-001/`에는 `report.json`, `report.csv`, `report.html`이 생성된다. 정적 소스 연결, 대상 바이너리 포함, 기기 노드 존재, 예측, 관측을 분리해 표시한다. 현재 정적 후보의 컴파일 근거만으로 실행 바이너리 포함을 확인하지 않으므로 이 축은 `UNKNOWN`으로 남는다. 보고서는 실행 명령 ID·키와 원시 stdout/stderr 경로·크기·SHA-256을 `run.json`과 대조한다. 파일이 없거나 바뀌면 `raw_evidence` 상태를 표시하고 그 관측은 접근제어 예측과 비교하지 않는다. 이 검사는 함께 편집된 run 기록의 진위를 증명하지 않는다. `EACCES`·`EPERM`만으로 거부 원인을 정하지 않으며, 예측·관측 불일치는 독립 검토 대상으로 표시한다. 다른 errno의 실패와 부팅 상태가 바뀐 run도 접근제어 모델과의 일치·불일치를 판정하지 않는다.
 
 실행기 출력은 `gki-probe/1` 문맥·결과 두 JSON 줄이다. 문맥에는 같은 실행 프로세스의 UID/GID 네 값, supplementary groups, CapEff, SELinux context, seccomp mode, namespace와 PID가 들어간다. 수집기의 전후 자격 표본과 비교해 `MATCHED`·`MISMATCH`·`UNKNOWN`을 별도 기록한다. 이는 실제 System·Radio 서비스의 문맥 검증을 대신하지 않는다.
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 from .config import Config, conjunction, disjunction
 
@@ -18,6 +19,7 @@ class Kbuild:
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.cache = {}
+        self.expanded = {}
 
     def rules(self, directory: Path) -> list[dict]:
         key = str(directory)
@@ -70,7 +72,12 @@ class Kbuild:
         path = self.root / source
         if path.suffix not in {".c", ".S", ".s"}:
             return {"state": "UNKNOWN", "guard": "KBUILD_HEADER_CONTEXT", "evidence": [], "module": None}
-        evidence, expanded = [], {}
+        evidence, evidence_seen, expanded = [], set(), self.expanded
+
+        def record(rule):
+            if id(rule) not in evidence_seen:
+                evidence_seen.add(id(rule))
+                evidence.append(rule)
 
         def edges(directory):
             if directory in expanded:
@@ -103,6 +110,7 @@ class Kbuild:
             expanded[directory] = result
             return result
 
+        @lru_cache(maxsize=None)
         def local(directory, target, seen=frozenset()):
             key = directory, target
             if key in seen:
@@ -112,8 +120,7 @@ class Kbuild:
                 # shortcut: no include evaluation; an include may add or replace any object list.
                 # Retain uncertainty until an include-aware make model can prove its effects.
                 for rule in includes:
-                    if rule not in evidence:
-                        evidence.append(rule)
+                    record(rule)
                 return (conjunction("KBUILD_UNRESOLVED_INCLUDE", any_of([r["guard"] for r in includes])),) * 3
             direct_y, direct_m, composite = [], [], []
             found = False
@@ -121,8 +128,7 @@ class Kbuild:
                 if rule["target"] not in (target, None):
                     continue
                 found = True
-                if rule not in evidence:
-                    evidence.append(rule)
+                record(rule)
                 owner, suffix, guard = rule["owner"], rule["suffix"], rule["guard"]
                 if owner in {"obj", "lib", "core", "drivers", "net"}:
                     if suffix == "y" or owner == "lib" and suffix == "m":
@@ -173,6 +179,7 @@ class Kbuild:
             return result
 
         guard, builtin, modular = combine(local(path.parent, path.with_suffix(".o").name), directory_context(path.parent))
+        local.cache_clear()
         value = config.evaluate(guard)
         y, m = config.evaluate(builtin), config.evaluate(modular)
         module = None if value is False else True if y is False and m is not False else False if m is False and y is not False else None

@@ -15,7 +15,7 @@ from .syscalls import attach_created_interfaces, syscall_inventory
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="gki-surface", description="GKI static interface inventory; not a runtime access verdict")
+    parser = argparse.ArgumentParser(prog="gki-surface", description="GKI interface evidence: build inventory, static analysis and device observations")
     sub = parser.add_subparsers(dest="command", required=True)
     index = sub.add_parser("index", help="Index the whole source, including inactive branches")
     index.add_argument("--source", type=Path, required=True)
@@ -30,6 +30,51 @@ def main(argv=None):
     build.add_argument("--artifact", type=Path, action="append", default=[])
     build.add_argument("--target", default="//common:kernel_aarch64")
     build.add_argument("--output", type=Path, required=True)
+    inventory = sub.add_parser("inventory", help="Inventory compilation units and provided module/artifact packages")
+    inventory.add_argument("--build", type=Path, required=True)
+    inventory.add_argument("--artifact-dir", type=Path, action="append", default=[])
+    inventory.add_argument("--origin", choices=["GKI", "VENDOR", "OTHER", "UNKNOWN"], default="UNKNOWN")
+    inventory.add_argument("--output", type=Path, required=True)
+    collect = sub.add_parser("collect", help="Collect read-only /dev metadata and sampled ADB credentials")
+    collect.add_argument("--serial", required=True, help="Explicit adb device/emulator serial")
+    collect.add_argument("--adb", default="adb")
+    collect.add_argument("--output-dir", type=Path, required=True, help="New snapshot directory")
+    collect.add_argument("--root", action="append", help="Selected /dev root; repeat for nested mounts (default: /dev)")
+    collect.add_argument("--timeout", type=float, default=10, help="Per-command timeout in seconds")
+    collect.add_argument("--duration", type=float, default=300, help="Overall collection timeout in seconds")
+    collect.add_argument("--max-bytes", type=int, default=1024 * 1024, help="Maximum combined stdout/stderr per command")
+    collect.add_argument("--max-objects", type=int, default=2000)
+    probe_build = sub.add_parser("probe-build", help="Build the bounded C probe with a selected host or Android NDK compiler")
+    probe_build.add_argument("--cc", required=True, help="Compiler executable; use an Android NDK target compiler for a device")
+    probe_build.add_argument("--output", type=Path, required=True)
+    probe_run = sub.add_parser("probe-run", help="Execute selected probes in the actual ADB shell context")
+    probe_run.add_argument("--snapshot", type=Path, required=True)
+    probe_run.add_argument("--catalog", type=Path, required=True)
+    probe_run.add_argument("--prediction", type=Path, required=True,
+                           help="Pre-run prediction file; its hash is frozen in run.json")
+    probe_run.add_argument("--runner", type=Path, required=True)
+    probe_run.add_argument("--build", type=Path, help="Build record containing the vmlinux SHA-256")
+    probe_run.add_argument("--vmlinux", type=Path, help="The exact vmlinux artifact recorded by --build")
+    probe_run.add_argument("--serial", required=True)
+    probe_run.add_argument("--adb", default="adb")
+    probe_run.add_argument("--output-dir", type=Path, required=True)
+    probe_run.add_argument("--allow-unverified-build", action="store_true",
+                           help="Run while the build-to-device match remains UNKNOWN; never marks it matched")
+    probe_run.add_argument("--confirm-precondition", action="append", default=[], metavar="PROBE_ID",
+                           help="Attest that the named probe's declared preconditions hold; repeat per probe")
+    probe_run.add_argument("--accept-state-change", action="append", default=[], metavar="PROBE_ID",
+                           help="Accept declared state changes for the named probe")
+    probe_predict = sub.add_parser("probe-predict", help="Freeze conservative direct-open predictions before execution")
+    probe_predict.add_argument("--catalog", type=Path, required=True)
+    probe_predict.add_argument("--snapshot", type=Path, required=True)
+    probe_predict.add_argument("--output", type=Path, required=True)
+    probe_report = sub.add_parser("probe-report", help="Join probe evidence into JSON, CSV and static HTML")
+    probe_report.add_argument("--catalog", type=Path, required=True)
+    probe_report.add_argument("--snapshot", type=Path, required=True)
+    probe_report.add_argument("--run", type=Path, required=True)
+    probe_report.add_argument("--analysis", type=Path)
+    probe_report.add_argument("--prediction", type=Path)
+    probe_report.add_argument("--output-dir", type=Path, required=True)
     ast = sub.add_parser("ast", help="Replay sanitized Clang commands and summarize ASTs")
     ast.add_argument("--build", type=Path, required=True)
     ast.add_argument("--output-dir", type=Path, required=True)
@@ -50,6 +95,10 @@ def main(argv=None):
     analyze.add_argument("--build", type=Path, required=True)
     analyze.add_argument("--ast", type=Path)
     analyze.add_argument("--output", type=Path, required=True)
+    analyze.add_argument("--registration-call-budget", type=int, default=4096,
+                         help="Maximum discovered graph states per registration call (default: 4096)")
+    analyze.add_argument("--registration-total-budget", type=int, default=100000,
+                         help="Maximum discovered registration states overall (default: 100000)")
     explain = sub.add_parser("explain")
     explain.add_argument("--analysis", type=Path, required=True)
     explain.add_argument("--id")
@@ -67,10 +116,51 @@ def main(argv=None):
             result = index_tree(args.source, lambda n, o: print(f"Scanned {n} files; {o} objects", file=sys.stderr, flush=True), args.workers, args.cache)
             write_json(args.output, result)
             print(f"Indexed {len(result['files'])} files, {len(result['objects'])} objects")
+            failures = sum(row["status"] in {"READ_ERROR", "PARSE_ERROR"} for row in result["files"])
+            if failures:
+                print(f"Incomplete index: {failures} files failed; see per-file errors in {args.output}", file=sys.stderr)
+                return 2
         elif args.command == "build-import":
             result = import_build(args.source, args.config, args.compdb, args.artifact, args.target, args.config_kind)
             write_json(args.output, result)
             print(f"Imported {len(result['commands'])} translation units; {result['build_status']}")
+        elif args.command == "inventory":
+            from .inventory import inventory
+            result = inventory(read_json(args.build, "build"), args.artifact_dir, origin=args.origin)
+            write_json(args.output, result)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+            return 0 if result["summary"]["valid"] else 2
+        elif args.command == "collect":
+            from .device import collect_device
+            result = collect_device(args.adb, args.serial, args.output_dir, roots=args.root or ('/dev',),
+                                    timeout=args.timeout, duration=args.duration,
+                                    max_bytes=args.max_bytes, max_objects=args.max_objects)
+            print(json.dumps(result['summary'], ensure_ascii=False))
+            return 0 if result['status'] == 'COLLECTED_WITHIN_SCOPE' else 2
+        elif args.command == "probe-build":
+            from .probe import build_runner
+            print(json.dumps(build_runner(args.cc, args.output), ensure_ascii=False, indent=2))
+        elif args.command == "probe-run":
+            from .probe import run_shell_probes
+            result = run_shell_probes(args.snapshot, args.catalog, args.prediction, args.runner, args.output_dir,
+                                      adb=args.adb, serial=args.serial,
+                                      allow_unverified_build=args.allow_unverified_build,
+                                      build_path=args.build, vmlinux_path=args.vmlinux,
+                                      confirmed_preconditions=args.confirm_precondition,
+                                      accepted_state_changes=args.accept_state_change)
+            print(json.dumps({"status": result["status"], "summary": result["summary"],
+                              "build_match": result["build_match"]}, ensure_ascii=False))
+            return 0 if result["status"] == "COMPLETE" else 2
+        elif args.command == "probe-predict":
+            from .prediction import write_prediction
+            result = write_prediction(args.catalog, args.snapshot, args.output)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+        elif args.command == "probe-report":
+            from .probe_report import write_report
+            result = write_report(args.catalog, args.snapshot, args.run, args.output_dir,
+                                  analysis_path=args.analysis, prediction_path=args.prediction)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+            return 0 if result["run_status"] == "COMPLETE" else 2
         elif args.command == "ast":
             build_data, build_input = read_ast_build(args.build, output=args.output_dir,
                                                     timeout=args.timeout, evidence=args.evidence)
@@ -90,8 +180,11 @@ def main(argv=None):
         elif args.command == "analyze":
             print("Reading source and build evidence", file=sys.stderr, flush=True)
             index_data, build_data = read_json(args.index, "index"), read_json(args.build, "build")
-            result = Analyzer(index_data, build_data, read_json(args.ast, "ast") if args.ast else None).run(
-                lambda message: print(message, file=sys.stderr, flush=True))
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with Analyzer(index_data, build_data, args.ast, ast_cache_dir=args.output.parent,
+                          registration_call_budget=args.registration_call_budget,
+                          registration_total_budget=args.registration_total_budget) as analyzer:
+                result = analyzer.run(lambda message: print(message, file=sys.stderr, flush=True))
             result["syscalls"] = syscall_inventory(Path(index_data["source_root"]), Config(build_data["config"]["values"], build_data["config"]["kind"] == "final"), index_data)
             attach_created_interfaces(result["syscalls"], result["interfaces"])
             result["summary"]["syscalls"] = len(result["syscalls"])

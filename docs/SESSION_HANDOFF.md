@@ -1,4 +1,29 @@
-# 다음 세션 인계 — 2026-11-05
+# 다음 세션 인계 — 2026-11-06
+
+**2026-11-15 갱신된 인계:** [최신 세션 컨텍스트와 배포 준비 상태](SESSION_CONTEXT_20261113.md)를 먼저 읽는다. [2026-11-12 인계](SESSION_CONTEXT_20261112.md)에는 이전 작업의 상세 근거가 있다. 아래 내용은 11월 6일까지의 기록이다.
+
+## 현재 로컬 기준 — 사용자 지정 커널
+
+2026-11-06부터 로컬 분석에는 사용자가 지정한 `/home/igunis/Desktop/SCH/secu/ssa_gki_project/android_gki_kernel/common`을 사용한다. HEAD는 `00ed7c2479b4cbaa697060c41f683f2e3666edea`다. 아래의 touch run-003 기준 `6612ef9…`와 구분한다.
+
+- 원격을 다시 조회했으며 `main=6c68d3a`, `sky=033fdd2`, `t0uch3=583d3e6`으로 신규 변경은 없었다.
+- 초기 통합본은 332개 시험을 통과했다. 후속 수집 기능을 포함한 최신 검증은 **391개 통과**(`tests` 361, `baselines` 9, `evaluation` 21), 실패·오류·건너뜀 0개다. 아래 정적 분석 완료 당시 검증은 374개였다.
+- 사용자가 컴파일 DB를 생성한 뒤 새 `.config`, `vmlinux`, `System.map`과 함께 등록했다. 원본 DB 2,874개 중 소스 내부 2,868개를 수집하고 소스 밖 생성 C 6개는 제외 사유를 남겼다. 생성 헤더와 컴파일 작업 경로도 확인했다.
+- Binder·eventfd·socket 관련 C 파일 4개의 AST가 모두 `OK`다. 후보 88개 중 `CLANG_CONFIRMED` 80개, `CLANG_NULL` 1개, `SOURCE_CANDIDATE` 7개다. 실제 기기 접근 시험은 수행하지 않았다.
+- 현재 출력은 `output/ast-20261106-qNxhfW/`이며 `build.json`, `ast/manifest.json`, `analysis.json`, `report.md`, `focus.json`, `verification.json`을 보관했다. AST 실행은 41.52초, `/usr/bin/time -v`의 최대 RSS는 120,224 KiB였다. 전체 실행의 비용으로 일반화하지 않는다.
+- 후속 전체 색인은 61,721파일·411,904객체이며 전체 소스+대표 AST 분석은 후보 24,105개를 생성했다. 최신 출력은 `output/implementation-20261106-LQn0x3/{analysis-final.json,inventory-final.json,report-final.md,focus-final.json,verification-final.json}`이다. 37.56초·최대 RSS 8,069,888 KiB로 완료됐고 전체 소스·설정·DB·제공 산출물 해시를 다시 대조했다.
+- 지정 배열 원소·지역 별칭을 통한 `f_op` 연결, 디스크 기반 AST 함수 조회, Kbuild 중복 계산 재사용, 등록 탐색 자원 상한과 미확인 사유, `inventory` CLI를 추가했다. 콜백 미해석 테이블도 등록 근거를 유지한다. 기존 경로 깊이/개수 제한은 여전히 남는다.
+- wheel은 `output/implementation-20261106-LQn0x3/dist-final/gki_surface-0.1.0-py3-none-any.whl`이다. 별도 경로에 설치해 실제 산출물 목록과 보고서 명령을 실행했고, 패키지의 Python 소스와 현재 작업 트리 해시가 일치한다.
+- 다음 단계는 전체 AST 실행·재개·정식 결합과 런타임 도구 구현이다. 현재 AST는 대표 4개뿐이며 전체 2,868개 완료나 정식 전체 결합 `VALID`를 뜻하지 않는다. touch의 기존 AST 확보를 이 로컬 실행의 필수 조건으로 삼지 않는다.
+- 평가 스냅샷 31개 파일 중 30개가 일치하고 `drivers/android/binder.c`가 다르다. 기존 정답 자료를 자동 변경하지 않는다.
+
+입력 해시, 결과 위치, 제한 사항과 재실행 방법은 [2026-11-06 로컬 검증 기록](session-progress-20261106.md)에 있다. 미구현 요구사항은 [구현 완료 추적](IMPLEMENTATION_STATUS.md)을 따른다. 사용자가 컴파일 DB 타깃을 빌드하면서 `vmlinux`와 Bazel 출력 경로가 갱신됐고 이를 새 기록으로 수집했다. 후속 작업은 분석기 제품 코드를 수정했으며 커널 소스·빌드 출력은 변경하지 않았다. commit·push는 수행하지 않았다.
+
+실기기는 아직 선정하지 않았다. 사용자는 Android Studio의 Pixel 7 계열 AVD를 향후 후보로 제시했다. AVD 하드웨어 프로필과 시스템 이미지의 ABI·커널을 따로 수집해야 하며, Pixel 7 프로필을 실제 Pixel 7 벤더 커널로 해석하지 않는다. AVD 생성·시작이나 ADB 접속은 수행하지 않았다. 실제 System·Radio 문맥 검증은 별도 미완료다.
+
+후속으로 [`collect` CLI](runtime-collector.md)를 추가했다. 후보에 독립적인 `/dev` 열거, 객체·모듈·기기 식별·수집기 자격 표본, 원시 stdout/stderr와 명령 저널을 보존한다. 모의/로컬 수집 시험 17개를 포함해 전체 391개가 통과했다. `output/runtime-20261106/missing-adb/`는 없는 실행 파일의 실패를 검증한 자료이며 실제 기기 스냅샷이 아니다. 최신 wheel은 `output/runtime-20261106/dist/gki_surface-0.1.0-py3-none-any.whl`이며 별도 설치·부분 실패 처리·소스 일치를 검증했다. 위 정적 분석 당시 wheel과 구분한다.
+
+## 이전 인계 — 2026-11-05
 
 이 문서를 먼저 읽고 저장소 상태를 확인한다. 현재 작업의 상세 근거는 [브랜치 업데이트](branch-update-20261105.md), 사용법은 [분석기 안내](phase1-analyzer.md), touch 실행 기록은 [재현 문서](repro/README.md)에 있다. 날짜가 붙은 과거 중단 문서는 당시 상태의 기록이다.
 

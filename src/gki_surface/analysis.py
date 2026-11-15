@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
-from collections import Counter, defaultdict, deque
+from collections import Counter, OrderedDict, defaultdict, deque
 from pathlib import Path
 
 from .config import Config, conjunction
+from .array_flow import index_match, member_selections
 from .kbuild import Kbuild
 from .model import SCHEMA, digest, identity
 from .rules import REGISTRATIONS, TYPES
@@ -21,14 +22,29 @@ def selectors(obj):
 
 
 class Analyzer:
-    def __init__(self, index: dict, build: dict, ast: dict | None = None):
+    def __init__(self, index: dict, build: dict, ast: dict | Path | None = None, *, ast_cache_dir=None,
+                 registration_call_budget=4096, registration_total_budget=100000):
+        self._function_store = None
+        if type(registration_call_budget) is not int or registration_call_budget < 1 or \
+                type(registration_total_budget) is not int or registration_total_budget < 1:
+            raise ValueError("Registration state budgets must be positive integers")
+        self.registration_call_budget = registration_call_budget
+        self.registration_total_budget = registration_total_budget
+        self.registration_diagnostics = []
+        self.registration_limited_objects = defaultdict(set)
+        self.registration_global_limited = False
+        self.registration_coverage = {}
+        disk_ast = isinstance(ast, Path)
+        if disk_ast:
+            from .ast_store import JsonAstReader
+            ast = JsonAstReader(ast)
         source_root = Path(index["source_root"]).resolve()
         if source_root != Path(build["source_root"]).resolve():
             raise ValueError("Source roots do not match")
         if ast is not None:
             if ast.get("config_sha256") != build["config"]["sha256"]:
                 raise ValueError("AST and build config hashes do not match")
-            if not isinstance(ast.get("source_root"), str) or Path(ast["source_root"]).resolve() != source_root:
+            if not isinstance(ast.get("source_root"), str) or Path(ast.get("source_root")).resolve() != source_root:
                 raise ValueError("AST and build source roots do not match")
         self.index, self.build, self.ast = index, build, ast or {}
         self.config = Config(build["config"]["values"], build["config"]["kind"] == "final",
@@ -41,6 +57,8 @@ class Analyzer:
             self.object_names[obj["base_name"]].append(obj)
         for fn in self.functions.values():
             self.function_names[fn["name"]].append(fn)
+        self.symbol_scopes = {}
+        self.header_resolutions = OrderedDict()
         self.commands = defaultdict(list)
         commands_by_id = defaultdict(list)
         self.file_hashes = {f["path"]: f.get("sha256") for f in index["files"]}
@@ -62,6 +80,11 @@ class Analyzer:
         self.truncated = False
         self.ast_bindings = defaultdict(list)
         self.ast_stubs = defaultdict(list)
+        self.registration_ast_stubs = defaultdict(list)
+        if disk_ast:
+            from .ast_store import FunctionStore
+            self._function_store = FunctionStore(ast_cache_dir)
+            self.ast_stubs = self._function_store
         self.dispatch_cache = {}
         self.valid_commands = {}
         entries_by_id = {}
@@ -85,7 +108,28 @@ class Analyzer:
                 self.ast_bindings[(fact["path"], fact["name"], fact["struct"])].append(fact)
         for fn in self.ast.get("functions", []):
             if self.valid_ast(fn):
-                self.ast_stubs[(fn["path"], fn["name"])].append(fn)
+                if self._function_store is not None:
+                    self._function_store.append(fn)
+                else:
+                    self.ast_stubs[(fn["path"], fn["name"])].append(fn)
+                    if fn["name"] in REGISTRATIONS:
+                        self.registration_ast_stubs[(fn["name"], fn["translation_unit"])].append(fn)
+        if self._function_store is not None:
+            self._function_store.finish()
+
+    def close(self):
+        if self._function_store is not None:
+            self._function_store.close()
+            self._function_store = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        self.close()
+
+    def __del__(self):
+        self.close()
 
     def valid_ast(self, fact):
         entry = self.valid_commands.get(fact.get("command_id"))
@@ -105,9 +149,26 @@ class Analyzer:
 
     def resolve(self, name: str, path: str, collection: dict, owner=None) -> list[dict]:
         matches = collection.get(name, [])
-        local = [m for m in matches if m["path"] == path and (m.get("owner") in (None, owner))]
+        if not matches:
+            return []
+        key = (id(collection), name)
+        if key not in self.symbol_scopes:
+            by_path = defaultdict(list)
+            external = []
+            for match in matches:
+                by_path[match["path"]].append(match)
+                if not match.get("static") and not match.get("owner"):
+                    external.append(match)
+            groups = {(m["path"], m.get("base_name", m["name"])) for m in external}
+            self.symbol_scopes[key] = (by_path, external if len(groups) == 1 else [])
+        by_path, external = self.symbol_scopes[key]
+        local = [m for m in by_path.get(path, ()) if m.get("owner") in (None, owner)]
         if local:
             return local
+        header_key = key + (path,)
+        if header_key in self.header_resolutions:
+            self.header_resolutions.move_to_end(header_key)
+            return self.header_resolutions[header_key]
         if path not in self.include_cache:
             included, todo = set(), list(self.include_edges[path])
             while todo:
@@ -117,12 +178,12 @@ class Analyzer:
                     todo.extend(self.include_edges[header])
             self.include_cache[path] = included
         headers = [m for m in matches if m["path"] in self.include_cache[path]]
-        if headers:
-            return headers
-        external = [m for m in matches if not m.get("static") and not m.get("owner")]
         # Distinct array entries are one logical object. Multiple definitions are not.
-        groups = {(m["path"], m.get("base_name", m["name"])) for m in external}
-        return external if len(groups) == 1 else []
+        result = headers or external
+        self.header_resolutions[header_key] = result
+        if len(self.header_resolutions) > 8192:
+            self.header_resolutions.popitem(last=False)
+        return result
 
     def file_state(self, path: str) -> dict:
         if path in self.file_states:
@@ -173,9 +234,39 @@ class Analyzer:
                     for assignment in self.assignments_by_owner[fn["id"]]:
                         if not re.search(r"(?:->|\.)(?:f_op|fops|ops)$", assignment["left"]):
                             continue
+                        if "->" in assignment["right"] or "[" in assignment["right"]:
+                            self.connect_array_assignment(obj, field, fn, assignment)
+                            continue
                         for ref in references(assignment["right"]):
                             for target in self.resolve(ref, assignment["path"], self.object_names, fn["id"]):
                                 self.graph[obj["id"]].append((target["id"], conjunction(field["guard"], assignment["guard"]), "callback_assignment"))
+
+    def connect_array_assignment(self, origin, callback, fn, assignment):
+        for selection in member_selections(assignment["right"], assignment, self.assignments_by_owner[fn["id"]]):
+            for element in self.resolve(selection["array"], assignment["path"], self.object_names, fn["id"]):
+                if "array_index" not in element:
+                    continue
+                match_guard = index_match(selection["index_expression"], element["array_index"])
+                if match_guard is None:
+                    continue
+                for field in element["fields"]:
+                    if field["field"] != selection["member"]:
+                        continue
+                    target_name = re.fullmatch(r"\s*&?\s*([A-Za-z_]\w*)\s*", field["value"])
+                    if not target_name:
+                        continue
+                    for target in self.resolve(target_name[1], element["path"], self.object_names, element.get("owner")):
+                        guard = conjunction(callback["guard"], fn["guard"], assignment["guard"],
+                                            selection["guard"], element["guard"], field["guard"],
+                                            target["guard"], match_guard)
+                        evidence = {"array_selection": {
+                            "array": selection["array"], "index_expression": selection["index_expression"],
+                            "element": element["name"], "element_index": element["array_index"],
+                            "member": selection["member"], "path": element["path"], "line": element["line"],
+                            "selection_line": selection["selection_line"], "assignment_line": assignment["line"]},
+                            "runtime_conditions": ["CALLBACK_ASSIGNMENT_EXECUTED"] +
+                                (["ARRAY_INDEX_MATCH"] if match_guard != "1" else [])}
+                        self.graph[origin["id"]].append((target["id"], guard, "callback_array_assignment", evidence))
 
     def roots_and_calls(self):
         adjacency = defaultdict(list)
@@ -199,22 +290,34 @@ class Analyzer:
                                                 "conditions": rule[2] + ["REGISTERED_CALLBACK_INVOCATION"]}
                                         adjacency[call["owner"]].append((target["id"], edge))
         queue = deque()
+        pending = defaultdict(int)
+
+        def enqueue(current, route):
+            # Keep the same first eight BFS routes as the dequeue check, without
+            # retaining arbitrarily many routes that would later be discarded.
+            if len(self.reach[current]) + pending[current] >= 8:
+                self.truncated = True
+                return
+            pending[current] += 1
+            queue.append((current, route))
+
         for root in self.index["roots"]:
             if root["kind"] in {"init", "syscall"}:
                 for fn in self.resolve(root["function"], root["path"], self.function_names):
-                    queue.append((fn["id"], {"guard": conjunction(root["guard"], fn["guard"]),
+                    enqueue(fn["id"], {"guard": conjunction(root["guard"], fn["guard"]),
                         "steps": [{"function": fn["name"], "path": root["path"], "line": root["line"], "kind": "INIT_ROOT"}],
-                        "conditions": ["SYSCALL_TABLE_LINK_UNVERIFIED"] if root["kind"] == "syscall" else ["INIT_SUCCESS"], "visited": [fn["id"]]}))
+                        "conditions": ["SYSCALL_TABLE_LINK_UNVERIFIED"] if root["kind"] == "syscall" else ["INIT_SUCCESS"], "visited": [fn["id"]]})
             else:
                 for obj in self.resolve(root["object"], root["path"], self.object_names):
                     for field in obj["fields"]:
                         if field["field"] == "probe":
                             for fn in self.resolve(field["value"], obj["path"], self.function_names):
-                                queue.append((fn["id"], {"guard": conjunction(root["guard"], obj["guard"], field["guard"]),
+                                enqueue(fn["id"], {"guard": conjunction(root["guard"], obj["guard"], field["guard"]),
                                     "steps": [{"function": fn["name"], "path": root["path"], "line": root["line"], "kind": "DRIVER_PROBE_ROOT"}],
-                                    "conditions": ["DEVICE_MATCH", "PROBE_SUCCESS"], "visited": [fn["id"]]}))
+                                    "conditions": ["DEVICE_MATCH", "PROBE_SUCCESS"], "visited": [fn["id"]]})
         while queue:
             current, route = queue.popleft()
+            pending[current] -= 1
             if len(self.reach[current]) >= 8:
                 self.truncated = True
                 continue
@@ -225,9 +328,9 @@ class Analyzer:
                 if len(route["visited"]) >= 24:
                     self.truncated = True
                     continue
-                queue.append((target, {"guard": conjunction(route["guard"], call["guard"], self.functions[target]["guard"]),
+                enqueue(target, {"guard": conjunction(route["guard"], call["guard"], self.functions[target]["guard"]),
                     "steps": route["steps"] + [{"function": self.functions[target]["name"], "path": call["path"], "line": call["line"], "kind": "CALL"}],
-                    "conditions": sorted(set(route["conditions"] + call.get("conditions", []))), "visited": route["visited"] + [target]}))
+                    "conditions": sorted(set(route["conditions"] + call.get("conditions", []))), "visited": route["visited"] + [target]})
 
     def argument_objects(self, expression: str, call: dict, depth=0, context=None) -> list[tuple[str, str]]:
         if depth > 6:
@@ -277,15 +380,51 @@ class Analyzer:
 
     def registration_paths(self):
         registrations = defaultdict(list)
+        # run() also emits an <unresolved> slot for modeled operation tables
+        # with no recognized callback. Their registration evidence still matters.
+        interface_objects = {o["id"] for o in self.objects.values() if o["struct"] in TYPES}
+        # A container without any path to an emitted callback cannot contribute
+        # a registration record. Compute that closure once, ignoring guards so
+        # disabled and unknown paths are retained for the normal classification.
+        parents = defaultdict(set)
+        for source, edges in self.graph.items():
+            for edge in edges:
+                parents[edge[0]].add(source)
+        relevant = set(interface_objects)
+        todo = list(relevant)
+        while todo:
+            for parent in parents.get(todo.pop(), ()):
+                if parent not in relevant:
+                    relevant.add(parent)
+                    todo.append(parent)
+        del parents
         self.assignments_by_owner, self.calls_by_owner = defaultdict(list), defaultdict(list)
         for assignment in self.index["assignments"]:
             self.assignments_by_owner[assignment["owner"]].append(assignment)
         for call in self.index["calls"]:
             self.calls_by_owner[call["owner"]].append(call)
-        for call in self.index["calls"]:
-            rule = REGISTRATIONS.get(call["callee"])
-            if not rule or call["callee"] == "cdev_init":
-                continue
+        calls = [call for call in self.index["calls"] if call["callee"] in REGISTRATIONS
+                 and call["callee"] != "cdev_init"]
+        total_used, processed = 0, 0
+        for call in calls:
+            if total_used >= self.registration_total_budget:
+                self.registration_global_limited = True
+                break
+            rule = REGISTRATIONS[call["callee"]]
+            call_used, limits = 0, set()
+
+            def reserve():
+                nonlocal call_used, total_used
+                if total_used >= self.registration_total_budget:
+                    limits.add("REGISTRATION_TOTAL_STATE_LIMIT")
+                    self.registration_global_limited = True
+                    return False
+                if call_used >= self.registration_call_budget:
+                    limits.add("REGISTRATION_CALL_STATE_LIMIT")
+                    return False
+                call_used += 1
+                total_used += 1
+                return True
             family, positions, original_conditions = rule
             conditions = list(original_conditions)
             if self.file_state(call["path"])["module"] is True:
@@ -301,37 +440,76 @@ class Analyzer:
             stub_functions = self.resolve(call["callee"], call["path"], self.function_names)
             active_stubs = [f for f in stub_functions if self.evaluate(f["guard"], call["path"]) is True]
             api_stub = bool(active_stubs) and all(f["trivial_stub"] for f in active_stubs)
-            semantic_stubs = [f for (path, name), values in self.ast_stubs.items() if name == call["callee"]
-                              for f in values if f["translation_unit"] == call["path"]]
+            semantic_stubs = (self._function_store.for_registration(call["callee"], call["path"])
+                              if self._function_store is not None else
+                              self.registration_ast_stubs.get((call["callee"], call["path"]), []))
             if semantic_stubs:
                 api_stub = all(f["trivial_stub"] for f in semantic_stubs)
             for obj_id, source_guard, matched_route in origins:
+                if obj_id not in relevant:
+                    continue
+                if not reserve():
+                    break
                 queue = deque([(obj_id, source_guard, [])])
-                visited = set()
+                visited = {(obj_id, source_guard)}
                 while queue:
                     current, guard, links = queue.popleft()
-                    if (current, guard) in visited:
-                        continue
-                    visited.add((current, guard))
-                    for route in [matched_route]:
+                    if current in interface_objects:
+                        route = matched_route
+                        edge_conditions = [condition for link in links for condition in link.get("runtime_conditions", [])]
+                        if edge_conditions and call["callee"] in {"register_chrdev", "__register_chrdev"}:
+                            edge_conditions += ["DEVICE_NODE_PRESENT", "DEVICE_OPEN_SUCCESS"]
+                        runtime_conditions = sorted(set(conditions + route["conditions"] + edge_conditions))
                         full_guard = conjunction(call["guard"], guard, route["guard"])
                         evaluation = self.evaluate(full_guard, call["path"])
                         call_build = self.file_state(call["path"])["state"]
-                        state = "SOURCE_SNAPSHOT_MISMATCH" if self.file_state(call["path"]).get("reason") == "INDEX_SOURCE_MISMATCH" else "BLOCKED_BY_CONFIG" if evaluation is False or call_build == "EXCLUDED" else "STUB_REGISTRATION" if api_stub else "CONDITIONAL" if evaluation is None or route["conditions"] or conditions else "PATH_FOUND"
+                        state = "SOURCE_SNAPSHOT_MISMATCH" if self.file_state(call["path"]).get("reason") == "INDEX_SOURCE_MISMATCH" else "BLOCKED_BY_CONFIG" if evaluation is False or call_build == "EXCLUDED" else "STUB_REGISTRATION" if api_stub else "CONDITIONAL" if evaluation is None or runtime_conditions else "PATH_FOUND"
                         registrations[current].append({"api": call["callee"], "path": call["path"], "line": call["line"],
                             "family": family, "guard": full_guard, "state": state, "links": links,
                             "arguments": call["args"],
                             "origin_object": {"id": obj_id, "name": self.objects[obj_id]["name"],
                                               "struct": self.objects[obj_id]["struct"], "selectors": selectors(self.objects[obj_id])},
-                            "call_path": route["steps"], "runtime_conditions": sorted(set(conditions + route["conditions"])),
+                            "call_path": route["steps"], "runtime_conditions": runtime_conditions,
                             "build_state": call_build, "root_resolved": bool(route["steps"])})
                     if len(links) >= 12:
                         self.truncated = True
                         continue
-                    for target, edge_guard, field in self.graph[current]:
-                        if any(link["object"] == target for link in links):
+                    for edge in self.graph[current]:
+                        target, edge_guard, field = edge[:3]
+                        metadata = edge[3] if len(edge) > 3 else {}
+                        if target not in relevant or any(link["object"] == target for link in links):
                             continue
-                        queue.append((target, conjunction(guard, edge_guard), links + [{"object": current, "field": field}]))
+                        target_guard = conjunction(guard, edge_guard)
+                        if (target, target_guard) in visited:
+                            continue
+                        if not reserve():
+                            break
+                        visited.add((target, target_guard))
+                        queue.append((target, target_guard, links + [{"object": current, "field": field, **metadata}]))
+            processed += 1
+            if limits:
+                diagnostic_id = identity("registration-limit", call["path"], call["line"], call.get("offset"))
+                self.registration_diagnostics.append({"id": diagnostic_id, "path": call["path"], "line": call["line"],
+                    "api": call["callee"], "reasons": sorted(limits), "states": call_used})
+                if not self.registration_global_limited:
+                    # Conservatively mark all callback objects reachable from
+                    # this call's origins, irrespective of guards or route depth.
+                    seen, todo = set(), [obj for obj, _, _ in origins]
+                    while todo:
+                        current = todo.pop()
+                        if current in seen:
+                            continue
+                        seen.add(current)
+                        if current in interface_objects:
+                            self.registration_limited_objects[current].add(diagnostic_id)
+                        todo.extend(edge[0] for edge in self.graph.get(current, ()) if edge[0] in relevant)
+        self.registration_coverage = {"call_state_budget": self.registration_call_budget,
+            "total_state_budget": self.registration_total_budget, "states": total_used,
+            "calls_processed": processed, "calls_total": len(calls),
+            "global_limit_reached": self.registration_global_limited,
+            "limited_calls": len(self.registration_diagnostics)}
+        if self.registration_global_limited or self.registration_diagnostics:
+            self.truncated = True
         return registrations
 
     def delegation(self, functions):
@@ -423,7 +601,12 @@ class Analyzer:
                     registration = "CONDITIONAL" if any(p["root_resolved"] and p["state"] == "CONDITIONAL" for p in paths) else "PATH_FOUND" if any(p["root_resolved"] and p["state"] == "PATH_FOUND" for p in paths) else "UNKNOWN"
                 else:
                     registration = "KNOWN_PATHS_BLOCKED"
+                limited = self.registration_global_limited or bool(self.registration_limited_objects.get(obj["id"]))
+                if limited and registration == "KNOWN_PATHS_BLOCKED":
+                    registration = "UNKNOWN"
                 reasons = []
+                if limited:
+                    reasons.append("REGISTRATION_SEARCH_RESOURCE_LIMIT")
                 if enabled is None:
                     reasons.append("GUARD_UNRESOLVED")
                 if binding == "SOURCE_SNAPSHOT_MISMATCH":
@@ -444,6 +627,8 @@ class Analyzer:
                     "guard": combined, "configs": sorted(set(re.findall(r"CONFIG_\w+", combined + " " + build_state.get("selection", {}).get("guard", "")))),
                     "build": build_state, "binding_state": binding, "registration_state": registration,
                     "stub_state": stub, "registration_paths": paths, "delegation": delegates,
+                    "registration_search": {"resource_limit_reached": limited,
+                        "diagnostic_ids": sorted(self.registration_limited_objects.get(obj["id"], ()))},
                     "runtime_conditions": sorted({c for p in paths for c in p["runtime_conditions"]}), "reasons": reasons})
         interfaces.sort(key=lambda x: (x["source"]["path"], x["source"]["line"], x["operation"]))
         dispatch_groups = defaultdict(list)
@@ -454,6 +639,7 @@ class Analyzer:
                 "source_root": self.index["source_root"], "config_sha256": self.build["config"]["sha256"],
                 "build_status": self.build["build_status"], "interfaces": interfaces,
                 "dispatch_groups": dict(dispatch_groups),
+                "registration_search": {**self.registration_coverage, "diagnostics": self.registration_diagnostics},
                 "provenance": {k: self.build.get("provenance", {}).get(k) for k in ("head", "tracked_status", "status")},
                 "summary": {"interfaces": len(interfaces), "families": dict(Counter(i["family"] for i in interfaces)),
                             "binding_states": dict(Counter(i["binding_state"] for i in interfaces)),
@@ -467,10 +653,12 @@ class Analyzer:
                             "file_statuses": dict(Counter(f["status"] for f in self.index["files"])),
                             "files": len(self.index["files"]), "parse_diagnostics": len(self.index["diagnostics"]),
                             "diagnostic_reasons": dict(Counter(d["reason"] for d in self.index["diagnostics"])),
+                            "registration_search_limited_interfaces": sum(i["registration_search"]["resource_limit_reached"] for i in interfaces),
                             "bounded_graph_truncated": self.truncated},
                 "limitations": self.index["limitations"] + ["AST is used only for the explicitly analyzed translation units.",
                     "Registration is an under-approximate structural graph, not runtime success.",
                     "COMPILED does not prove final linkage; supplied artifacts are not a per-symbol link proof.",
                     "Known blocked paths are not proof that no alternative registration exists.",
+                    "Registration resource limits are explicit; unsearched paths are not evidence of absence or denial.",
                     "Typed dispatch groups are compatible target candidates, not runtime points-to proofs.",
                     "A nontrivial function returning an error is never classified as a trivial stub."]}

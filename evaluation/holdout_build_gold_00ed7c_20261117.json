@@ -1,7 +1,7 @@
 {
   "format": "gki-surface/manual-build-gold",
   "version": 1,
-  "review_scope": "ten independent holdout cases, current GKI build",
+  "review_scope": "ten independent holdout cases across nine families, current GKI build",
   "build": {
     "path": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel-source-analyzer/output/verification-20261117/build-current.json",
     "sha256": "2ae597ae82a59f0cedb04aad0964fd3e7b9421e54e49160b08effdf474279941"
@@ -41,42 +41,6 @@
         "address": "ffffffc00840964c",
         "binding": "t",
         "name": "timerfd_read"
-      },
-      "case_file": "holdout_batch1_00ed7c_20261117.json",
-      "case_file_sha256": "e4ca304d2be2d37b1dee8a8c48f7b574e37bc7cbd5b8b53fbf5234a0b8f8cbea",
-      "snapshot_file": "source_snapshot_holdout_batch1_00ed7c_20261117.json",
-      "snapshot_file_sha256": "ebe391692cf27ba95388af1d21f0e098855333db19a0312efe349eee8fcd5a9e"
-    },
-    {
-      "id": "HOLD-BLOCK-VFS-READ-001",
-      "family": "block",
-      "status": "BUILTIN_LINKED",
-      "source": "block/fops.c",
-      "source_sha256": "af9b60ab70b0c9faa3e0baf669031c4ce024ef75d192d98f285c0b181a73194d",
-      "command_id": "fa67766003f4d030b3a00a56",
-      "object_output": "block/fops.o",
-      "config": [
-        {
-          "symbol": "CONFIG_BLOCK",
-          "value": "y"
-        }
-      ],
-      "kbuild_source_lines": [
-        {
-          "path": "block/Makefile",
-          "line": 6
-        },
-        {
-          "path": "fs/Makefile",
-          "line": 20
-        }
-      ],
-      "handler": "blkdev_read_iter",
-      "system_map_symbol": {
-        "line": 23215,
-        "address": "ffffffc008663b0c",
-        "binding": "t",
-        "name": "blkdev_read_iter"
       },
       "case_file": "holdout_batch1_00ed7c_20261117.json",
       "case_file_sha256": "e4ca304d2be2d37b1dee8a8c48f7b574e37bc7cbd5b8b53fbf5234a0b8f8cbea",
@@ -358,10 +322,62 @@
       "case_file_sha256": "e0d64684539c88f2a1bce964643dcc00d7e7c2ad5ed6e8e04751bc32c9905053",
       "snapshot_file": "holdout_block_refresh_snapshot_00ed7c_20261117.json",
       "snapshot_file_sha256": "affade1142a3c718c0e9b5ea681eb3369882f7a84438217f43cdf2233e0d8f0e"
+    },
+    {
+      "id": "HOLD-SYSCALL-OPENAT2-COMPAT-001",
+      "family": "syscall",
+      "status": "BUILTIN_LINKED",
+      "source": "arch/arm64/include/asm/unistd32.h",
+      "source_sha256": "9ee7d2df22ea6ca0e930191a75fe6e46bb4f67a654332a8c8711eb482f7fcff1",
+      "command_id": "6babb38a9352474ecf280713",
+      "object_output": "arch/arm64/kernel/sys32.o",
+      "implementation_source": "fs/open.c",
+      "implementation_source_sha256": "dce053c94a479dfc1f485f76e56f97bbd06e0c0a4287c1efa34efc365e94d876",
+      "implementation_command_id": "f64e9aaaf9e0657b5909e95c",
+      "config": [
+        {
+          "symbol": "CONFIG_COMPAT",
+          "value": "y"
+        }
+      ],
+      "kbuild_source_lines": [
+        {
+          "path": "fs/Makefile",
+          "line": 10
+        }
+      ],
+      "handler": "sys_openat2",
+      "system_map_symbol": {
+        "line": 14401,
+        "address": "ffffffc00839bcb0",
+        "binding": "T",
+        "name": "__arm64_sys_openat2"
+      },
+      "compat_table": {
+        "source": "arch/arm64/kernel/sys32.c",
+        "preprocessed_stdout": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel-source-analyzer/output/verification-20261117/batch-evidence-0004/0038.scan.stdout",
+        "preprocessed_stdout_sha256": "dfb76d31f2e04f38d32ab53583e87c5000824bc186f49e0d40887f49040dc317",
+        "line": 65117,
+        "initializer": "[437] = __arm64_sys_openat2,",
+        "table_symbol": "compat_sys_call_table",
+        "table_symbol_map_line": 59572,
+        "slot": 437,
+        "slot_address": "ffffffc0090579c8",
+        "slot_file_offset": "0x10679c8",
+        "slot_file_value": "ffffffc00839bcb0"
+      },
+      "case_file": "additional_cases_00ed7c_20261117.json",
+      "case_file_sha256": "327adf565162646d13241e9caaffb40ec15a2cec76199e9cf50b3f53f4733cff",
+      "snapshot_file": "source_snapshot_00ed7c_20261117.json",
+      "snapshot_file_sha256": "9399f614f3e9dcc7b5514f99fad1deb1cf87d4b3bb5a478a98f78b53365c3bc8"
     }
   ],
   "limitations": [
-    "A matching built-in compile command and unique System.map handler symbol establish build inclusion for this recorded build, not runtime execution or a field-level ELF relocation.",
+    "A matching built-in compile command and unique System.map handler symbol establish build inclusion for this recorded build; compat openat2 additionally has a raw ELF table-slot check. Neither implies runtime execution or all source field relocations.",
     "Source/Kbuild conditions and symbol lines were reviewed independently of analyzer predictions."
-  ]
+  ],
+  "vmlinux": {
+    "path": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/android_gki_kernel/out/bazel/output_user_root/1a1556848112881166034a170c6a94e7/execroot/__main__/bazel-out/k8-fastbuild-ST-4f6e0eda36fc/bin/common/kernel_aarch64/vmlinux",
+    "sha256": "39526d0e6f09f317c3055d57c97aa5eaf85f552d5f47b70eb222903f7bc825ad"
+  }
 }

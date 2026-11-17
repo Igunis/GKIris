@@ -1,0 +1,58 @@
+[
+  {
+    "id": "HOLD2-BLOCK-DM-BIO-POLL-001",
+    "split": "holdout",
+    "family": "block_device",
+    "abi": "abi_neutral",
+    "endpoint": "device mapper bio-based gendisk",
+    "operation": "poll_bio",
+    "object": "dm_blk_dops",
+    "handler": "dm_poll_bio",
+    "analysis_locator": {"path": "drivers/md/dm.c", "object": "dm_blk_dops", "operation": "poll_bio", "handler": "dm_poll_bio"},
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_BLK_DEV_DM=y"],
+    "runtime_conditions": ["a mapped device is allocated with the bio-based operations", "add_disk succeeds", "a polled BIO reaches the device"],
+    "evidence": [
+      {"path": "drivers/md/Makefile", "line": 6, "claim": "dm.o belongs to the dm-mod composite object"},
+      {"path": "drivers/md/Makefile", "line": 54, "claim": "CONFIG_BLK_DEV_DM selects dm-mod.o"},
+      {"path": "drivers/md/dm.c", "line": 1834, "claim": "dm_poll_bio is defined"},
+      {"path": "drivers/md/dm.c", "line": 2075, "claim": "the default mapped-disk fops is dm_blk_dops"},
+      {"path": "drivers/md/dm.c", "line": 2351, "claim": "the mapped disk is passed to add_disk"},
+      {"path": "drivers/md/dm.c", "line": 3380, "claim": "dm_blk_dops is a block_device_operations table"},
+      {"path": "drivers/md/dm.c", "line": 3382, "claim": "poll_bio selects dm_poll_bio"}
+    ],
+    "limitations": ["device mapper disk creation and successful polling were not observed on a device"]
+  },
+  {
+    "id": "HOLD2-BLOCK-DM-RQ-IOCTL-001",
+    "split": "holdout",
+    "family": "block_device",
+    "abi": "abi_neutral",
+    "endpoint": "device mapper request-based gendisk",
+    "operation": "ioctl",
+    "object": "dm_rq_blk_dops",
+    "handler": "dm_blk_ioctl",
+    "analysis_locator": {"path": "drivers/md/dm.c", "object": "dm_rq_blk_dops", "operation": "ioctl", "handler": "dm_blk_ioctl"},
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_BLK_DEV_DM=y"],
+    "runtime_conditions": ["a request-based mapped-device table is configured", "dm_mq_init_request_queue and add_disk succeed", "a supported ioctl reaches the mapped disk"],
+    "evidence": [
+      {"path": "drivers/md/Makefile", "line": 6, "claim": "dm.o belongs to the dm-mod composite object"},
+      {"path": "drivers/md/Makefile", "line": 54, "claim": "CONFIG_BLK_DEV_DM selects dm-mod.o"},
+      {"path": "drivers/md/dm.c", "line": 448, "claim": "dm_blk_ioctl is defined"},
+      {"path": "drivers/md/dm.c", "line": 2322, "claim": "the request-based branch assigns dm_rq_blk_dops"},
+      {"path": "drivers/md/dm.c", "line": 2351, "claim": "the mapped disk is passed to add_disk"},
+      {"path": "drivers/md/dm.c", "line": 3392, "claim": "dm_rq_blk_dops is a block_device_operations table"},
+      {"path": "drivers/md/dm.c", "line": 3395, "claim": "ioctl selects dm_blk_ioctl"}
+    ],
+    "limitations": ["the selected queue mode and a successful ioctl were not observed on a device"]
+  }
+]

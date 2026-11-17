@@ -1,0 +1,65 @@
+[
+  {
+    "id": "DEV-BLOCK-LOOP-IOCTL-001",
+    "split": "development", "family": "block_device", "abi": "arm64_native",
+    "endpoint": "loop gendisk block operations", "operation": "ioctl", "object": "lo_fops", "handler": "lo_ioctl",
+    "analysis_locator": {"path": "drivers/block/loop.c", "object": "lo_fops", "operation": "ioctl", "handler": "lo_ioctl"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_BLK_DEV_LOOP"],
+    "runtime_conditions": ["loop_init executes", "loop_add creates a gendisk", "add_disk succeeds", "a supported ioctl reaches a loop device"],
+    "evidence": [
+      {"path": "drivers/block/Makefile", "line": 22, "claim": "CONFIG_BLK_DEV_LOOP selects loop.o"},
+      {"path": "drivers/block/loop.c", "line": 1527, "claim": "lo_ioctl is defined"},
+      {"path": "drivers/block/loop.c", "line": 1759, "claim": "lo_fops is a block_device_operations table"},
+      {"path": "drivers/block/loop.c", "line": 1762, "claim": "lo_fops.ioctl names lo_ioctl"},
+      {"path": "drivers/block/loop.c", "line": 2064, "claim": "loop gendisk receives lo_fops"},
+      {"path": "drivers/block/loop.c", "line": 2071, "claim": "loop_add calls add_disk"},
+      {"path": "drivers/block/loop.c", "line": 2263, "claim": "loop_init pre-creates loop disks"},
+      {"path": "drivers/block/loop.c", "line": 2294, "claim": "loop_init is a module init entry"}
+    ],
+    "limitations": ["source registration path does not prove device presence or successful ioctl"]
+  },
+  {
+    "id": "DEV-BLOCK-BRD-SUBMIT-001",
+    "split": "development", "family": "block_device", "abi": "abi_neutral",
+    "endpoint": "ramdisk gendisk block operations", "operation": "submit_bio", "object": "brd_fops", "handler": "brd_submit_bio",
+    "analysis_locator": {"path": "drivers/block/brd.c", "object": "brd_fops", "operation": "submit_bio", "handler": "brd_submit_bio"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_BLK_DEV_RAM"],
+    "runtime_conditions": ["brd_init executes", "brd_alloc creates a gendisk", "add_disk succeeds", "a BIO is submitted to it"],
+    "evidence": [
+      {"path": "drivers/block/Makefile", "line": 21, "claim": "CONFIG_BLK_DEV_RAM selects brd.o"},
+      {"path": "include/linux/blkdev.h", "line": 1420, "claim": "block_device_operations defines submit_bio"},
+      {"path": "drivers/block/brd.c", "line": 287, "claim": "brd_submit_bio is defined"},
+      {"path": "drivers/block/brd.c", "line": 331, "claim": "brd_fops is a block_device_operations table"},
+      {"path": "drivers/block/brd.c", "line": 333, "claim": "brd_fops.submit_bio names brd_submit_bio"},
+      {"path": "drivers/block/brd.c", "line": 431, "claim": "ramdisk gendisk receives brd_fops"},
+      {"path": "drivers/block/brd.c", "line": 449, "claim": "brd_alloc calls add_disk"},
+      {"path": "drivers/block/brd.c", "line": 529, "claim": "brd_init allocates ramdisks"},
+      {"path": "drivers/block/brd.c", "line": 550, "claim": "brd_init is a module init entry"}
+    ],
+    "limitations": ["source table and add_disk call do not prove a live ramdisk or BIO dispatch"]
+  },
+  {
+    "id": "DEV-BLOCK-ZRAM-OPEN-001",
+    "split": "development", "family": "block_device", "abi": "abi_neutral",
+    "endpoint": "zram gendisk block operations", "operation": "open", "object": "zram_devops", "handler": "zram_open",
+    "analysis_locator": {"path": "drivers/block/zram/zram_drv.c", "object": "zram_devops", "operation": "open", "handler": "zram_open"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_ZRAM module is built and loaded"],
+    "runtime_conditions": ["zram_init executes after module load", "zram_add creates a gendisk", "device_add_disk succeeds", "the device is opened"],
+    "evidence": [
+      {"path": "drivers/block/Makefile", "line": 35, "claim": "CONFIG_ZRAM selects the zram directory"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 1833, "claim": "zram_open is defined"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 1848, "claim": "zram_devops is a block_device_operations table"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 1849, "claim": "zram_devops.open names zram_open"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 1935, "claim": "zram gendisk receives zram_devops"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 1969, "claim": "zram creation calls device_add_disk"},
+      {"path": "drivers/block/zram/zram_drv.c", "line": 2169, "claim": "zram_init is a module init entry"}
+    ],
+    "limitations": ["the zram module and configured disk count were not observed at runtime"]
+  }
+]

@@ -1,0 +1,103 @@
+[
+  {
+    "id": "HOLD-IOCTL-USERFAULTFD-001",
+    "split": "holdout", "family": "ioctl", "abi": "arm64_native",
+    "endpoint": "userfaultfd syscall-created anonymous FD", "operation": "unlocked_ioctl",
+    "object": "userfaultfd_fops", "handler": "userfaultfd_ioctl",
+    "analysis_locator": {"path": "fs/userfaultfd.c", "object": "userfaultfd_fops", "operation": "unlocked_ioctl", "handler": "userfaultfd_ioctl"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "CREATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_USERFAULTFD"],
+    "runtime_conditions": ["userfaultfd syscall permission and flag checks pass", "anon_inode_getfd_secure succeeds", "a supported ioctl command is issued on the FD"],
+    "evidence": [
+      {"path": "fs/Makefile", "line": 34, "claim": "CONFIG_USERFAULTFD selects userfaultfd.o"},
+      {"path": "fs/userfaultfd.c", "line": 2092, "claim": "userfaultfd_ioctl is defined"},
+      {"path": "fs/userfaultfd.c", "line": 2168, "claim": "userfaultfd_fops.unlocked_ioctl names userfaultfd_ioctl"},
+      {"path": "fs/userfaultfd.c", "line": 2213, "claim": "creation passes userfaultfd_fops to anon_inode_getfd_secure"},
+      {"path": "fs/userfaultfd.c", "line": 2239, "claim": "the userfaultfd syscall wrapper is defined"},
+      {"path": "fs/userfaultfd.c", "line": 2244, "claim": "syscall wrapper calls new_userfaultfd after the permission check"}
+    ],
+    "limitations": ["source path does not prove final linked syscall slot or successful runtime ioctl"]
+  },
+  {
+    "id": "HOLD-PROC-SOFTIRQS-001",
+    "split": "holdout", "family": "procfs", "abi": "abi_neutral",
+    "endpoint": "procfs entry named softirqs", "operation": "show",
+    "object": "proc_create_single(softirqs) modeled seq operations", "handler": "show_softirqs",
+    "analysis_locator": {"path": "fs/proc/softirqs.c", "operation": "show", "handler": "show_softirqs"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_PROC_FS"],
+    "runtime_conditions": ["proc_softirqs_init executes", "proc_create_single succeeds", "procfs is mounted"],
+    "evidence": [
+      {"path": "fs/Makefile", "line": 58, "claim": "CONFIG_PROC_FS selects the proc directory"},
+      {"path": "fs/proc/Makefile", "line": 26, "claim": "softirqs.o is included in proc-y"},
+      {"path": "fs/proc/softirqs.c", "line": 11, "claim": "show_softirqs is defined"},
+      {"path": "fs/proc/softirqs.c", "line": 33, "claim": "proc_create_single names softirqs and passes show_softirqs"},
+      {"path": "fs/proc/softirqs.c", "line": 37, "claim": "proc_softirqs_init is an fs_initcall"}
+    ],
+    "limitations": ["the seq operations object is a source-analysis model", "actual proc entry creation and mount were not observed"]
+  },
+  {
+    "id": "HOLD-SYSFS-DEVICE-ONLINE-STORE-001",
+    "split": "holdout", "family": "sysfs", "abi": "abi_neutral",
+    "endpoint": "device online sysfs attribute", "operation": "store",
+    "object": "dev_attr_online", "handler": "online_store",
+    "analysis_locator": {"path": "drivers/base/core.c", "object": "dev_attr_online", "operation": "store", "handler": "online_store"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_SYSFS"],
+    "runtime_conditions": ["device_add runs for a device supporting offline", "dev->offline_disabled is false", "device_create_file and sysfs mount succeed"],
+    "evidence": [
+      {"path": "drivers/base/Makefile", "line": 4, "claim": "core.o is a base driver object"},
+      {"path": "drivers/base/core.c", "line": 2712, "claim": "online_store is defined"},
+      {"path": "drivers/base/core.c", "line": 2730, "claim": "DEVICE_ATTR_RW creates dev_attr_online callbacks"},
+      {"path": "drivers/base/core.c", "line": 2916, "claim": "attribute creation is conditional on offline support and device state"},
+      {"path": "drivers/base/core.c", "line": 2917, "claim": "device_create_file is called for dev_attr_online"},
+      {"path": "drivers/base/core.c", "line": 3649, "claim": "device_add invokes device_add_attrs"},
+      {"path": "drivers/base/core.c", "line": 3056, "claim": "device_create_file delegates to sysfs_create_file"}
+    ],
+    "limitations": ["DEVICE_ATTR_RW is a macro expansion", "device-specific offline support and runtime file creation were not observed"]
+  },
+  {
+    "id": "HOLD-SYSCTL-OOPS-BACKTRACE-001",
+    "split": "holdout", "family": "sysctl", "abi": "abi_neutral",
+    "endpoint": "kernel/oops_all_cpu_backtrace sysctl entry", "operation": "proc_handler",
+    "object": "kern_panic_table oops_all_cpu_backtrace entry", "handler": "proc_dointvec_minmax",
+    "analysis_locator": {"path": "kernel/panic.c", "operation": "proc_handler", "handler": "proc_dointvec_minmax"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_SYSCTL", "CONFIG_SMP"],
+    "runtime_conditions": ["kernel_panic_sysctls_init executes", "register_sysctl_init succeeds", "procfs is mounted"],
+    "evidence": [
+      {"path": "kernel/Makefile", "line": 6, "claim": "panic.o is a base kernel object"},
+      {"path": "kernel/panic.c", "line": 81, "claim": "sysctl table is under CONFIG_SYSCTL"},
+      {"path": "kernel/panic.c", "line": 83, "claim": "oops_all_cpu_backtrace entry is additionally under CONFIG_SMP"},
+      {"path": "kernel/panic.c", "line": 85, "claim": "the entry is named oops_all_cpu_backtrace"},
+      {"path": "kernel/panic.c", "line": 89, "claim": "its proc_handler names proc_dointvec_minmax"},
+      {"path": "kernel/panic.c", "line": 106, "claim": "the table is passed to register_sysctl_init"},
+      {"path": "kernel/panic.c", "line": 109, "claim": "registration function is a late_initcall"}
+    ],
+    "limitations": ["the source table does not prove the live sysctl entry or permissions"]
+  },
+  {
+    "id": "HOLD-NETLINK-NLCTRL-DUMP-001",
+    "split": "holdout", "family": "netlink", "abi": "abi_neutral",
+    "endpoint": "generic Netlink nlctrl GETFAMILY dump operation", "operation": "dumpit",
+    "object": "genl_ctrl_ops GETFAMILY entry", "handler": "ctrl_dumpfamily",
+    "analysis_locator": {"path": "net/netlink/genetlink.c", "operation": "dumpit", "handler": "ctrl_dumpfamily"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD", "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_NET"],
+    "runtime_conditions": ["genl_init registers the nlctrl family", "generic Netlink socket is created", "a valid GETFAMILY dump request is dispatched"],
+    "evidence": [
+      {"path": "net/netlink/Makefile", "line": 6, "claim": "genetlink.o is in the netlink object list"},
+      {"path": "net/netlink/genetlink.c", "line": 1001, "claim": "ctrl_dumpfamily is defined"},
+      {"path": "net/netlink/genetlink.c", "line": 1389, "claim": "GETFAMILY dumpit names ctrl_dumpfamily"},
+      {"path": "net/netlink/genetlink.c", "line": 1407, "claim": "nlctrl family points to genl_ctrl_ops"},
+      {"path": "net/netlink/genetlink.c", "line": 1484, "claim": "genl_init registers the family"},
+      {"path": "net/netlink/genetlink.c", "line": 1498, "claim": "genl_init is a core_initcall"}
+    ],
+    "limitations": ["registration and request dispatch were not observed at runtime", "message payload semantics are out of scope"]
+  }
+]

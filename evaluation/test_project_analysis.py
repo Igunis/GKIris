@@ -54,6 +54,14 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(result["source_path_status"], "CREATION_PATH_FOUND")
         self.assertEqual(result["build_status"], "UNKNOWN")
 
+    def test_special_inode_source_entry_is_creation_path(self):
+        item = {"id": "special-inode", "binding_state": "SOURCE_CANDIDATE",
+                "registration_state": "CONDITIONAL", "build": {"state": "COMPILED"},
+                "registration_paths": [{"api": "init_special_inode", "state": "CONDITIONAL",
+                                        "root_resolved": False, "source_entry_resolved": True}]}
+        result = project_one("block-vfs", [item])
+        self.assertEqual(result["source_path_status"], "CREATION_PATH_FOUND")
+
     def test_changed_source_abstains_even_with_old_registration_path(self):
         item = {"id": "stale", "binding_state": "SOURCE_SNAPSHOT_MISMATCH",
                 "registration_state": "PATH_FOUND", "build": {"state": "COMPILED"},
@@ -108,6 +116,66 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual([item["source_presence"] for item in matching], ["PRESENT", "PRESENT"])
         self.assertEqual([item["source_presence"] for item in stale], ["UNKNOWN", "UNKNOWN"])
         self.assertTrue(all(item["reason"] == "ANALYSIS_SOURCE_HASH_MISMATCH" for item in stale))
+
+    def test_attested_builtin_and_syscall_links_require_matching_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            analysis = root / "analysis.json"
+            analysis.write_text(json.dumps(self.document(directory, [
+                {"id": "interface", "source": {"path": "a.c", "sha256": "source-a"},
+                 "object": "ops", "operation": "read", "handler": "read_a",
+                 "binding_state": "SOURCE_CANDIDATE", "registration_state": "UNKNOWN"}], [
+                {"id": "syscall", "source": {"path": "table.h", "sha256": "source-table"},
+                 "abi": "compat", "number": 42, "handler_expression": "sys_demo"}])))
+            analysis_sha = hashlib.sha256(analysis.read_bytes()).hexdigest()
+            evidence = root / "build-evidence.json"
+            evidence.write_text("attested")
+            evidence_sha = hashlib.sha256(evidence.read_bytes()).hexdigest()
+            build = root / "build.json"
+            vmlinux = root / "vmlinux"
+            system_map = root / "System.map"
+            for file, content in ((build, "build"), (vmlinux, "ELF"), (system_map, "map")):
+                file.write_text(content)
+            refs = {name: {"path": str(file), "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+                    for name, file in (("build", build), ("vmlinux", vmlinux),
+                                       ("system_map", system_map))}
+            linkage = root / "linkage.json"
+            linkage.write_text(json.dumps({"kind": "linkage", "source_root": directory,
+                "source_digest": "synthetic-source", "config_sha256": "synthetic-config",
+                "inputs": {"analysis": {"sha256": analysis_sha},
+                           "build": refs["build"],
+                           "build_evidence": {"path": str(evidence), "sha256": evidence_sha,
+                                              "state": "BUILD_INVOCATION_AND_INPUT_HASHES_MATCHED"}},
+                "interface_links": [{"interface_id": "interface", "source": "a.c",
+                    "object": "ops", "operation": "read", "handler": "read_a",
+                    "membership_state": "BUILTIN_COMPILE_CONTEXT", "build_status": "BUILTIN_LINKED",
+                    "builtin_handler_symbol": {"state": "SYSTEM_MAP_SYMBOL_FOUND",
+                                               "symbol": {"name": "read_a"}}}]}))
+            syscall_link = root / "syscall-link.json"
+            syscall_link.write_text(json.dumps({"kind": "syscall-link", "source_root": directory,
+                "config_sha256": "synthetic-config",
+                "inputs": {"analysis": {"sha256": analysis_sha}, **refs},
+                "slots": [{"abi": "compat", "number": 42, "state": "ELF_TABLE_TARGET_CONFIRMED",
+                           "target_symbol": "__arm64_sys_demo", "target_address": "0x1234",
+                           "analysis_number_declarations": [{"id": "syscall",
+                                                             "entry_matches_target": True}]}]}))
+            cases = [{"id": "I", "analysis_locator": {"path": "a.c", "object": "ops",
+                                                     "operation": "read", "handler": "read_a"}},
+                     {"id": "S", "analysis_locator": {"kind": "syscall", "path": "table.h",
+                                                     "abi": "compat", "number": 42,
+                                                     "handler_expression": "sys_demo"}}]
+            matching = project(analysis, cases, expected_source_hashes={"a.c": "source-a",
+                "table.h": "source-table"}, linkage_path=linkage,
+                syscall_link_path=syscall_link)["predictions"]
+            stale = project(analysis, cases, expected_source_hashes={"a.c": "changed",
+                "table.h": "changed"}, linkage_path=linkage,
+                syscall_link_path=syscall_link)["predictions"]
+            self.assertEqual([row["build_status"] for row in matching],
+                             ["BUILTIN_LINKED", "BUILTIN_LINKED"])
+            self.assertEqual([row["build_status"] for row in stale], ["UNKNOWN", "UNKNOWN"])
+            evidence.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "not attested"):
+                project(analysis, cases, linkage_path=linkage)
 
 
 @unittest.skipUnless(GKI_ROOT.is_dir(), "GKI common source is not installed")

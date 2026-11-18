@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from gki_surface.analysis import Analyzer
 from gki_surface.build import ast_command, extract_ast, import_build
@@ -115,6 +116,16 @@ class InventoryTests(unittest.TestCase):
         result = parse_file("test.c", b"struct unrelated { void *ioctl; }; struct unrelated x = {.ioctl = wrong};")
         self.assertEqual(result["objects"][0]["struct"], "unrelated")
 
+    def test_bootstrap_call_survives_whole_tree_filter(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "init").mkdir()
+            (root / "init/main.c").write_text("void start_kernel(void) { proc_root_init(); }\n")
+            index = index_tree(root)
+            self.assertEqual(index["files"][0]["status"], "PARSED")
+            self.assertTrue(any(r["kind"] == "bootstrap" and r["function"] == "proc_root_init"
+                                for r in index["roots"]))
+
 
 class CompilerTests(unittest.TestCase):
     def test_no_commands_is_not_success(self):
@@ -180,6 +191,14 @@ class CompilerTests(unittest.TestCase):
 
 
 class CliTests(unittest.TestCase):
+    def test_index_falls_back_when_process_pool_is_unavailable(self):
+        expected = index_tree(ROOT, workers=1)
+        with patch('gki_surface.source.ProcessPoolExecutor') as executor:
+            executor.return_value.submit.side_effect = PermissionError(1, 'Operation not permitted')
+            actual = index_tree(ROOT, workers=2)
+        self.assertEqual(actual, expected)
+        executor.return_value.shutdown.assert_called_once_with(cancel_futures=True)
+
     def test_index_cache_replays_identical_inventory(self):
         with tempfile.TemporaryDirectory() as name:
             cache = Path(name) / "cache.sqlite3"

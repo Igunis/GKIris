@@ -137,7 +137,95 @@ def _compatible_target(operation, target):
     return False
 
 
-def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None, prediction_path=None):
+def _running_binary_links(analysis_path, build_path, vmlinux_path, linkage_path,
+                          syscall_link_path, snapshot, run, target_ids):
+    if not linkage_path and not syscall_link_path:
+        return {}, {}
+    if not all((analysis_path, build_path, vmlinux_path)):
+        raise ValueError("Binary linkage needs analysis, build and vmlinux inputs")
+    from .build_match import verify_build_match
+    matched = verify_build_match(build_path, vmlinux_path, snapshot)
+    if run.get("build_match") != matched["state"] or run.get("build_match_evidence") != matched:
+        raise ValueError("Run build-match evidence differs from current inputs")
+    analysis_sha, build_sha = digest(Path(analysis_path)), digest(Path(build_path))
+    build = read_json(build_path, "build")
+    system_maps = [item for item in build.get("artifacts", [])
+                   if Path(item.get("path", "")).name == "System.map" and item.get("exists")]
+    links = {}
+    inputs = {"build": {"path": str(Path(build_path).resolve()), "sha256": build_sha},
+              "vmlinux": {"path": str(Path(vmlinux_path).resolve()),
+                           "sha256": matched["vmlinux_sha256"]}}
+    if linkage_path:
+        from .linkage import _build_attestation
+        linkage = read_json(linkage_path, "linkage")
+        recorded = linkage.get("inputs", {})
+        attestation = recorded.get("build_evidence", {})
+        evidence_path = attestation.get("path")
+        if (recorded.get("analysis", {}).get("sha256") != analysis_sha or
+                recorded.get("build", {}).get("sha256") != build_sha or
+                attestation.get("state") != "BUILD_INVOCATION_AND_INPUT_HASHES_MATCHED" or
+                not isinstance(evidence_path, str) or
+                _build_attestation(build, Path(evidence_path)) != attestation or
+                len(system_maps) != 1 or
+                digest(Path(system_maps[0]["path"])) != system_maps[0]["sha256"]):
+            raise ValueError("Module/inventory linkage provenance differs")
+        selected = {}
+        for item in linkage["interface_links"]:
+            if item.get("interface_id") in target_ids:
+                selected.setdefault(item["interface_id"], []).append(item)
+        for target_id, rows in selected.items():
+            if len(rows) != 1:
+                continue
+            row = rows[0]
+            if (row.get("membership_state") == "BUILTIN_COMPILE_CONTEXT" and
+                    row.get("build_status") == "BUILTIN_LINKED" and
+                    row.get("builtin_handler_symbol", {}).get("state") == "SYSTEM_MAP_SYMBOL_FOUND" and
+                    row["builtin_handler_symbol"].get("system_map") ==
+                    {"path": system_maps[0]["path"], "sha256": system_maps[0]["sha256"]} and
+                    row["builtin_handler_symbol"].get("symbol", {}).get("name") == row.get("handler")):
+                links[target_id] = {"state": "HANDLER_SYMBOL_IN_RUNNING_BINARY",
+                    "handler_symbol": row["builtin_handler_symbol"]["symbol"],
+                    "linkage_sha256": digest(Path(linkage_path))}
+        inputs["linkage"] = {"path": str(Path(linkage_path).resolve()),
+                             "sha256": digest(Path(linkage_path))}
+    if syscall_link_path:
+        syscall_link = read_json(syscall_link_path, "syscall-link")
+        recorded = syscall_link.get("inputs", {})
+        system_map = recorded.get("system_map", {})
+        if (recorded.get("analysis", {}).get("sha256") != analysis_sha or
+                recorded.get("build", {}).get("sha256") != build_sha or
+                recorded.get("vmlinux", {}).get("sha256") != matched["vmlinux_sha256"] or
+                not isinstance(system_map.get("path"), str) or
+                len(system_maps) != 1 or
+                system_map != {"path": system_maps[0]["path"],
+                               "sha256": system_maps[0]["sha256"]} or
+                digest(Path(system_map["path"])) != system_map["sha256"]):
+            raise ValueError("Syscall linkage provenance differs")
+        selected = {}
+        for slot in syscall_link["slots"]:
+            for declaration in slot.get("analysis_number_declarations", []):
+                if declaration.get("id") in target_ids:
+                    selected.setdefault(declaration["id"], []).append((slot, declaration))
+        for target_id, rows in selected.items():
+            if len(rows) != 1:
+                continue
+            slot, declaration = rows[0]
+            if (slot.get("state") == "ELF_TABLE_TARGET_CONFIRMED" and
+                    declaration.get("entry_matches_target") is True):
+                links[target_id] = {"state": "SYSCALL_SLOT_IN_RUNNING_BINARY",
+                    "abi": slot["abi"], "number": slot["number"],
+                    "target_symbol": slot["target_symbol"],
+                    "target_address": slot["target_address"]}
+        inputs["syscall_link"] = {"path": str(Path(syscall_link_path).resolve()),
+                                  "sha256": digest(Path(syscall_link_path))}
+    return (links if matched["state"] == "MATCHED" and run.get("status") == "COMPLETE"
+            and not any(item.get("reason") == "STATE_CHANGED" for item in run.get("diagnostics", []))
+            else {}), inputs
+
+
+def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
+                   prediction_path=None, build_path=None, vmlinux_path=None,
+                   linkage_path=None, syscall_link_path=None):
     catalog = read_catalog(catalog_path)
     snapshot = read_json(snapshot_path, "device")
     run = read_json(run_path, "probe_run")
@@ -174,6 +262,9 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
     target_ids = {spec.get("target_id") for spec in catalog["specs"] if spec.get("target_id")}
     static = _selected_analysis(analysis_path, target_ids)
     analysis_hash = digest(Path(analysis_path)) if analysis_path else None
+    binary_links, binary_inputs = _running_binary_links(
+        analysis_path, build_path, vmlinux_path, linkage_path, syscall_link_path,
+        snapshot, run, target_ids)
     objects = {row.get("path"): row for row in snapshot.get("objects", [])}
     commands = {row.get("id"): row for row in run.get("commands", [])}
     state_changed = any(item.get("reason") == "STATE_CHANGED"
@@ -190,6 +281,12 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
         prediction = predictions.get(spec["id"], {"state": "UNKNOWN", "reasons": ["NO_PREDICTION"]})
         target = static.get(spec.get("target_id"))
         compatible = _compatible_target(operation, target)
+        binary_evidence = binary_links.get(spec.get("target_id")) if compatible else None
+        if binary_evidence and binary_evidence["state"] == "SYSCALL_SLOT_IN_RUNNING_BINARY":
+            expected_abi = {"arm64-v8a": "native", "armeabi-v7a": "compat"}.get(run.get("runner_abi"))
+            if (binary_evidence["abi"] != expected_abi or
+                    run.get("runner_abi") not in spec["abis"]):
+                binary_evidence = None
         obj = objects.get(path) if path else None
         if path:
             presence = obj.get("presence", "UNKNOWN") if obj else "UNKNOWN"
@@ -203,9 +300,8 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "source_target_id": spec.get("target_id"),
             "static_mapping": "LINKED" if compatible else "INCOMPATIBLE" if target else "UNKNOWN",
             "static_evidence": target,
-            # A compiled translation unit or syscall table entry does not prove
-            # inclusion in the running binary.
-            "binary_inclusion": "UNKNOWN",
+            "binary_inclusion": binary_evidence["state"] if binary_evidence else "UNKNOWN",
+            "binary_evidence": binary_evidence,
             "runtime_presence": presence, "device_object": obj,
             "access_prediction": prediction, "observation": observed,
             "command": command, "raw_evidence": raw_evidence,
@@ -214,11 +310,13 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
         })
     return {
         "schema": SCHEMA, "kind": "probe_report",
-        "id": identity(run["id"], catalog_hash, snapshot_hash, analysis_hash or ""),
+        "id": identity(run["id"], catalog_hash, snapshot_hash, analysis_hash or "",
+                       *(row["sha256"] for row in binary_inputs.values())),
         "run_id": run["id"], "run_status": run["status"], "snapshot_id": snapshot["id"],
         "serial": snapshot["serial"], "catalog_sha256": catalog_hash,
         "snapshot_sha256": snapshot_hash, "run_sha256": digest(Path(run_path)),
         "analysis_sha256": analysis_hash,
+        "binary_inputs": binary_inputs,
         "prediction_sha256": digest(Path(prediction_path)) if prediction_path else None,
         "build_match": run.get("build_match", "UNKNOWN"),
         "summary": {
@@ -226,12 +324,13 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
             "observations": dict(Counter(row["observation"]["status"] for row in rows)),
             "runtime_presence": dict(Counter(row["runtime_presence"] for row in rows)),
             "static_mapping": dict(Counter(row["static_mapping"] for row in rows)),
+            "binary_inclusion": dict(Counter(row["binary_inclusion"] for row in rows)),
             "raw_evidence": dict(Counter(row["raw_evidence"]["state"] for row in rows)),
             "disagreement_candidates": sum(row["comparison"] == "DISAGREEMENT_CANDIDATE" for row in rows),
         },
         "rows": rows,
         "limitations": [
-            "Missing static target IDs, build linkage or policy predictions remain UNKNOWN.",
+            "Binary inclusion requires matching running-kernel GNU build ID and same-build linkage; a handler symbol alone does not prove its interface field was linked.",
             "Observation results refer to one subject, ABI, operation and moment.",
             "Prediction/observation disagreement is a review candidate, not an attributed cause.",
             "Only EACCES or EPERM failures are compared with access-control predictions; a boot change makes comparison unavailable.",
@@ -305,7 +404,8 @@ def html_text(report):
         detail = json.dumps({
             "purpose": row["purpose"], "spec_evidence": row["evidence"],
             "preconditions": row["preconditions"],
-            "static": row["static_evidence"], "object": row["device_object"],
+            "static": row["static_evidence"], "binary": row["binary_evidence"],
+            "object": row["device_object"],
             "prediction": row["access_prediction"], "observation": row["observation"],
             "command": row["command"], "raw_evidence": row["raw_evidence"],
         }, ensure_ascii=False, indent=2)
@@ -318,9 +418,12 @@ def html_text(report):
 
 
 def write_report(catalog_path, snapshot_path, run_path, output_dir, *,
-                 analysis_path=None, prediction_path=None):
+                 analysis_path=None, prediction_path=None, build_path=None,
+                 vmlinux_path=None, linkage_path=None, syscall_link_path=None):
     report = compose_report(catalog_path, snapshot_path, run_path,
-                            analysis_path=analysis_path, prediction_path=prediction_path)
+                            analysis_path=analysis_path, prediction_path=prediction_path,
+                            build_path=build_path, vmlinux_path=vmlinux_path,
+                            linkage_path=linkage_path, syscall_link_path=syscall_link_path)
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / "report.json", report)

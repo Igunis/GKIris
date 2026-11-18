@@ -13,6 +13,7 @@ import sqlite3
 import zlib
 from bisect import bisect_right
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from tree_sitter import Language, Parser
@@ -20,7 +21,8 @@ import tree_sitter_c
 
 from .config import conjunction, preprocessor_guards
 from .model import SCHEMA, identity
-from .rules import CONTAINERS, DRIVER_MACROS, REGISTRATION_MACROS, REGISTRATIONS, ROOT_MACROS, RULE_VERSION, TYPES
+from .rules import (CONTAINERS, DRIVER_MACROS, REGISTRATION_MACROS, REGISTRATIONS,
+                    ROOT_MACROS, RULE_VERSION, TYPES, USB_FUNCTION_INIT_MACROS)
 
 IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 
@@ -342,6 +344,15 @@ def parse_file(path: str, data: bytes) -> dict:
                 if item.type != "init_declarator":
                     continue
                 name = declarator_name(item.child_by_field_name("declarator"), data)
+                # Tree-sitter treats the Linux __net_initdata attribute between
+                # a name and '=' as the declarator, leaving the actual name in
+                # an ERROR sibling. Recover only this reviewed declaration form.
+                if name == "__net_initdata":
+                    preceding = [child for child in node.named_children
+                                 if child.type == "ERROR" and child.end_byte <= item.start_byte]
+                    if (len(preceding) == 1 and
+                            re.fullmatch(r"[A-Za-z_]\w*", text(preceding[0], data))):
+                        name = text(preceding[0], data)
                 init = item.child_by_field_name("value")
                 if not name or not init:
                     continue
@@ -401,6 +412,31 @@ def parse_file(path: str, data: bytes) -> dict:
             call = {"callee": callee, "args": args, "path": path, "line": node.start_point.row + 1,
                     "offset": node.start_byte, "guard": node_guard(node, data, guards), "owner": fn["id"] if fn else None}
             result["calls"].append(call)
+            if (callee == "DECLARE_SYSCTL_BASE" and len(args) == 2
+                    and all(re.fullmatch(r"[A-Za-z_]\w*", arg) for arg in args)
+                    and not directive_lines[node.start_point.row]):
+                # include/linux/sysctl.h expands this into a ctl_table entry
+                # whose child points at the second argument.
+                name = args[0] + "_base_table"
+                result["objects"].append({"id": identity(path, name, call["line"]),
+                    "name": name, "base_name": name, "struct": "sysctl_base",
+                    "path": path, "line": call["line"], "guard": call["guard"],
+                    "fields": [{"field": "child", "value": args[1], "line": call["line"],
+                                "guard": call["guard"]}],
+                    "references": [args[1]], "owner": None, "static": True,
+                    "origin": "modeled_macro", "macro": callee})
+            if (callee == "register_sysctl_base" and len(args) == 1
+                    and re.fullmatch(r"[A-Za-z_]\w*", args[0])
+                    and not directive_lines[node.start_point.row]
+                    and any(o["name"] == args[0] + "_base_table" and o["path"] == path
+                            and o.get("macro") == "DECLARE_SYSCTL_BASE" and o["line"] < call["line"]
+                            for o in result["objects"])):
+                result["calls"].append({**call, "callee": "__register_sysctl_base",
+                                        "args": ["&" + args[0] + "_base_table"],
+                                        "origin": "modeled_macro", "macro": callee})
+            if (path == "init/main.c" and callee == "proc_root_init" and fn
+                    and fn["name"] == "start_kernel" and not directive_lines[node.start_point.row]):
+                result["roots"].append({**call, "function": "proc_root_init", "kind": "bootstrap"})
             if (callee == "CPUREGS_ATTR_RO" and cpuregs is not None and cpuregs.end_byte <= node.start_byte
                     and len(args) == 2 and all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg) for arg in args)
                     and node.parent.type == "expression_statement" and not node.parent.has_error
@@ -503,6 +539,16 @@ def parse_file(path: str, data: bytes) -> dict:
         result["calls"].append({"callee": api, "args": [name], "path": path, "line": line,
                                 "offset": match.start(), "guard": fn["guard"], "owner": fn["id"],
                                 "origin": "modeled_macro"})
+    # This reviewed macro registers a USB function driver at module init. Its
+    # alloc_inst callback is invoked only when a function instance is requested.
+    for match in re.finditer(rb"\bDECLARE_USB_FUNCTION_INIT\s*\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)", code):
+        line = data.count(b"\n", 0, match.start()) + 1
+        if directive_lines[line - 1]:
+            continue
+        result["roots"].append({"callee": "DECLARE_USB_FUNCTION_INIT", "kind": "usb_function_instance",
+                                "function": match[2].decode(), "path": path, "line": line,
+                                "guard": guards[line - 1], "macro": "DECLARE_USB_FUNCTION_INIT",
+                                "function_name": match[1].decode(), "alloc_func": match[3].decode()})
     # Known attribute/fops declaration macros. No guess is made for unknown macros.
     macros = re.compile(rb"\b(DEVICE_ATTR|DRIVER_ATTR|BUS_ATTR|CLASS_ATTR|CONFIGFS_ATTR|DEVICE_ATTR_RO|DEVICE_ATTR_WO|DEVICE_ATTR_RW|DEFINE_SHOW_ATTRIBUTE|DEFINE_PROC_SHOW_ATTRIBUTE)\s*\(")
     for match in macros.finditer(code):
@@ -583,7 +629,7 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
               "source_root": str(root), "architecture": "arm64", "files": [],
               "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
               "diagnostics": [], "syscalls": [], "includes": []}
-    relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE|\b(?:DEFINE_DEBUGFS_ATTRIBUTE|CPUREGS_ATTR_RO)\b")
+    relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS | USB_FUNCTION_INIT_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE|\b(?:DEFINE_DEBUGFS_ATTRIBUTE|CPUREGS_ATTR_RO)\b")
     tree_hash = hashlib.sha256()
     count = 0
     include_cache = {}
@@ -596,7 +642,17 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache = sqlite3.connect(cache_path)
         cache.execute("CREATE TABLE IF NOT EXISTS parsed(path TEXT PRIMARY KEY, sha TEXT, parser TEXT, payload BLOB)")
-    pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
+    pool = None
+    if workers > 1:
+        try:
+            pool = ProcessPoolExecutor(max_workers=workers)
+            # A worker pool can be constructed even when this environment
+            # denies the semaphore created by its first submission.
+            pool.submit(bool, True).result()
+        except (OSError, BrokenProcessPool):
+            if pool is not None:
+                pool.shutdown(cancel_futures=True)
+            pool = None
     pending = []
 
     def collect(entry, future):
@@ -641,7 +697,7 @@ def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | N
                 entry["status"] = "UNSUPPORTED_LANGUAGE"
             elif path.suffix not in {".c", ".h"}:
                 entry["status"] = "BUILD_OR_ABI_METADATA"
-            elif not relevant.search(data.decode("utf-8", errors="replace")):
+            elif relative != "init/main.c" and not relevant.search(data.decode("utf-8", errors="replace")):
                 entry["status"] = "NO_MODELED_INTERFACE_PATTERN"
             else:
                 try:

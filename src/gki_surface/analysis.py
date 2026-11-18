@@ -79,6 +79,7 @@ class Analyzer:
         self.reach = defaultdict(list)
         self.truncated = False
         self.ast_bindings = defaultdict(list)
+        self.ast_bindings_by_tu_line = defaultdict(list)
         self.ast_stubs = defaultdict(list)
         self.registration_ast_stubs = defaultdict(list)
         if disk_ast:
@@ -106,6 +107,8 @@ class Analyzer:
         for fact in self.ast.get("facts", []):
             if self.valid_ast(fact):
                 self.ast_bindings[(fact["path"], fact["name"], fact["struct"])].append(fact)
+                self.ast_bindings_by_tu_line[(fact["translation_unit"], fact.get("line"),
+                                              fact["name"], fact["struct"])].append(fact)
         for fn in self.ast.get("functions", []):
             if self.valid_ast(fn):
                 if self._function_store is not None:
@@ -177,7 +180,11 @@ class Analyzer:
                     included.add(header)
                     todo.extend(self.include_edges[header])
             self.include_cache[path] = included
-        headers = [m for m in matches if m["path"] in self.include_cache[path]]
+        # An inactive inline fallback in an included header must not shadow
+        # the linked definition (for example CONFIG_PROC_FS=y proc_root_init).
+        # Unknown guards remain candidates rather than being guessed away.
+        headers = [m for m in matches if m["path"] in self.include_cache[path]
+                   and self.config.evaluate(m.get("guard", "1")) is not False]
         # Distinct array entries are one logical object. Multiple definitions are not.
         result = headers or external
         self.header_resolutions[header_key] = result
@@ -302,11 +309,19 @@ class Analyzer:
             queue.append((current, route))
 
         for root in self.index["roots"]:
-            if root["kind"] in {"init", "syscall"}:
+            if root["kind"] in {"init", "syscall", "usb_function_instance", "bootstrap"}:
                 for fn in self.resolve(root["function"], root["path"], self.function_names):
+                    is_usb_instance = root["kind"] == "usb_function_instance"
+                    is_bootstrap = root["kind"] == "bootstrap"
                     enqueue(fn["id"], {"guard": conjunction(root["guard"], fn["guard"]),
-                        "steps": [{"function": fn["name"], "path": root["path"], "line": root["line"], "kind": "INIT_ROOT"}],
-                        "conditions": ["SYSCALL_TABLE_LINK_UNVERIFIED"] if root["kind"] == "syscall" else ["INIT_SUCCESS"], "visited": [fn["id"]]})
+                        "steps": [{"function": fn["name"], "path": root["path"], "line": root["line"],
+                                   "kind": "USB_FUNCTION_INSTANCE_ROOT" if is_usb_instance else
+                                           "BOOTSTRAP_ROOT" if is_bootstrap else "INIT_ROOT"}],
+                        "conditions": (["USB_FUNCTION_REGISTRATION_SUCCESS", "USB_FUNCTION_INSTANCE_REQUESTED"]
+                                       if is_usb_instance else ["SYSCALL_TABLE_LINK_UNVERIFIED"]
+                                       if root["kind"] == "syscall" else ["BOOT_INIT_SEQUENCE"]
+                                       if is_bootstrap else ["INIT_SUCCESS"]),
+                        "visited": [fn["id"]]})
             else:
                 for obj in self.resolve(root["object"], root["path"], self.object_names):
                     for field in obj["fields"]:
@@ -510,7 +525,56 @@ class Analyzer:
             "limited_calls": len(self.registration_diagnostics)}
         if self.registration_global_limited or self.registration_diagnostics:
             self.truncated = True
+        self.special_inode_paths(registrations)
         return registrations
+
+    def special_inode_paths(self, registrations):
+        """Record the conditional VFS inode-to-fops assignment as a source path.
+
+        A non-static helper body is a source entry, not proof that a filesystem
+        instantiated an inode or that a device node was opened.
+        """
+        for assignment in self.index["assignments"]:
+            fn = self.functions.get(assignment.get("owner"))
+            if (fn is None or fn["name"] != "init_special_inode" or fn.get("static") or
+                    "inode" not in fn.get("params", ()) or
+                    not re.fullmatch(r"\s*inode->i_fop\s*", assignment["left"])):
+                continue
+            name = re.fullmatch(r"\s*&\s*([A-Za-z_]\w*)\s*", assignment["right"])
+            if not name:
+                continue
+            candidates = [obj for obj in self.object_names.get(name[1], ())
+                          if obj["struct"] == "file_operations" and not obj.get("owner")]
+            compiled = [obj for obj in candidates if self.file_state(obj["path"])["state"] == "COMPILED"]
+            targets = compiled if len(compiled) == 1 else candidates if len(candidates) == 1 else []
+            for obj in targets:
+                full_guard = conjunction(fn["guard"], assignment["guard"], obj["guard"])
+                source_state = self.file_state(assignment["path"])
+                target_state = self.file_state(obj["path"])
+                evaluated = self.evaluate(full_guard, assignment["path"])
+                if (source_state.get("reason") == "INDEX_SOURCE_MISMATCH" or
+                        target_state.get("reason") == "INDEX_SOURCE_MISMATCH"):
+                    state = "SOURCE_SNAPSHOT_MISMATCH"
+                elif (source_state["state"] == "EXCLUDED" or target_state["state"] == "EXCLUDED" or
+                      evaluated is False):
+                    state = "BLOCKED_BY_CONFIG"
+                else:
+                    state = "CONDITIONAL"
+                conditions = ["INIT_SPECIAL_INODE_CALLED", "SPECIAL_INODE_MODE_MATCH",
+                              "INODE_OPENED"]
+                if "S_ISBLK" in assignment["guard"] or "S_ISCHR" in assignment["guard"]:
+                    conditions.append("DEVICE_PRESENT")
+                registrations[obj["id"]].append({
+                    "api": "init_special_inode", "path": assignment["path"],
+                    "line": assignment["line"], "family": "file", "guard": full_guard,
+                    "state": state, "links": [{"object": obj["id"], "field": "inode.i_fop",
+                                               "assignment_line": assignment["line"]}],
+                    "arguments": fn["params"],
+                    "origin_object": {"id": obj["id"], "name": obj["name"],
+                                      "struct": obj["struct"], "selectors": selectors(obj)},
+                    "call_path": [{"function": fn["name"], "path": fn["path"], "line": fn["line"]}],
+                    "runtime_conditions": conditions, "build_state": source_state["state"],
+                    "root_resolved": False, "source_entry_resolved": True})
 
     def delegation(self, functions):
         delegates = []
@@ -576,6 +640,12 @@ class Analyzer:
                 if build_state.get("reason") == "INDEX_SOURCE_MISMATCH":
                     binding = "SOURCE_SNAPSHOT_MISMATCH"
                 ast_facts = self.ast_bindings.get((obj["path"], obj["name"], obj["struct"]), [])
+                if not ast_facts:
+                    # Clang can omit the file on a main-TU declaration after a
+                    # header declaration. The AST summary then carries the last
+                    # header path but retains the main-TU line and command.
+                    ast_facts = self.ast_bindings_by_tu_line.get(
+                        (obj["path"], obj["line"], obj["name"], obj["struct"]), [])
                 typed_values = {f["bindings"].get(field["field"]) for f in ast_facts}
                 if binding != "SOURCE_SNAPSHOT_MISMATCH" and enabled is not False and ast_facts and len(typed_values) == 1:
                     typed = next(iter(typed_values))
@@ -598,7 +668,8 @@ class Analyzer:
                 elif not paths or all(p["state"] == "SOURCE_SNAPSHOT_MISMATCH" for p in paths):
                     registration = "UNKNOWN"
                 elif any(p["state"] in {"PATH_FOUND", "CONDITIONAL"} for p in paths):
-                    registration = "CONDITIONAL" if any(p["root_resolved"] and p["state"] == "CONDITIONAL" for p in paths) else "PATH_FOUND" if any(p["root_resolved"] and p["state"] == "PATH_FOUND" for p in paths) else "UNKNOWN"
+                    resolved = lambda p: p["root_resolved"] or p.get("source_entry_resolved", False)
+                    registration = "CONDITIONAL" if any(resolved(p) and p["state"] == "CONDITIONAL" for p in paths) else "PATH_FOUND" if any(resolved(p) and p["state"] == "PATH_FOUND" for p in paths) else "UNKNOWN"
                 else:
                     registration = "KNOWN_PATHS_BLOCKED"
                 limited = self.registration_global_limited or bool(self.registration_limited_objects.get(obj["id"]))

@@ -1,10 +1,16 @@
 """Versioned extraction contracts, not a list of ioctl command constants."""
 
-RULE_VERSION = "android14-6.1/1"
+RULE_VERSION = "android14-6.1/5"
 
 TYPES = {
     "file_operations": ("file", {"open", "read", "write", "read_iter", "write_iter", "poll", "mmap", "unlocked_ioctl", "compat_ioctl", "llseek", "release", "flush", "fsync", "fasync", "splice_read", "splice_write", "fallocate", "uring_cmd", "get_unmapped_area", "iterate", "iterate_shared"}),
-    "block_device_operations": ("block", {"ioctl", "compat_ioctl", "open", "release", "getgeo", "set_read_only"}),
+    "block_device_operations": ("block", {
+        "submit_bio", "poll_bio", "open", "release", "rw_page", "ioctl",
+        "compat_ioctl", "check_events", "unlock_native_capacity", "getgeo",
+        "set_read_only", "free_disk", "swap_slot_free_notify", "report_zones",
+        "devnode", "get_unique_id", "alternative_gpt_sector",
+    }),
+    "pr_ops": ("block", {"pr_register", "pr_reserve", "pr_release", "pr_preempt", "pr_clear"}),
     "proto_ops": ("socket", {"ioctl", "compat_ioctl", "bind", "connect", "accept", "socketpair", "listen", "shutdown", "sendmsg", "recvmsg", "setsockopt", "getsockopt", "mmap", "poll", "getname", "release"}),
     "proto": ("socket_protocol", {"ioctl", "bind", "connect", "disconnect", "accept", "sendmsg", "recvmsg", "setsockopt", "getsockopt", "close", "shutdown"}),
     "net_proto_family": ("socket_family", {"create"}),
@@ -77,6 +83,7 @@ REGISTRATIONS = {
     "register_sysctl_init": ("sysctl", [1], ["PROCFS_MOUNT"]),
     "register_sysctl_table": ("sysctl", [0], ["PROCFS_MOUNT"]),
     "register_sysctl_paths": ("sysctl", [1], ["PROCFS_MOUNT"]),
+    "__register_sysctl_base": ("sysctl", [0], ["PROCFS_MOUNT"]),
     "register_net_sysctl": ("sysctl", [2], ["NETWORK_NAMESPACE", "PROCFS_MOUNT"]),
     "sysfs_create_file": ("sysfs", [1], ["KOBJECT_LIFETIME"]),
     "sysfs_create_files": ("sysfs", [1], ["KOBJECT_LIFETIME"]),
@@ -104,3 +111,4 @@ ROOT_MACROS = {"module_init", "early_initcall", "core_initcall", "postcore_initc
                "fs_initcall_sync", "device_initcall_sync", "late_initcall_sync", "rootfs_initcall"}
 DRIVER_MACROS = {"module_platform_driver", "module_pci_driver", "module_usb_driver", "module_i2c_driver", "module_spi_driver"}
 REGISTRATION_MACROS = {"module_misc_device", "builtin_misc_device", "module_driver", "builtin_driver"}
+USB_FUNCTION_INIT_MACROS = {"DECLARE_USB_FUNCTION_INIT"}

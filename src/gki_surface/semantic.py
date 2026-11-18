@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import gzip
+from functools import lru_cache
 from pathlib import Path
 import ijson
 
@@ -62,13 +63,41 @@ def summarize_ast(path: Path, root: Path, translation_unit: str,
                   directory: Path | None = None) -> tuple[list, list]:
     records, facts, functions = {}, [], []
     directory = root if directory is None else directory
-    current_file = str(root / translation_unit)
+    main_file = (root / translation_unit).resolve()
+    current_file = str(main_file)
+
+    @lru_cache(maxsize=2)
+    def source_bytes(source: Path) -> bytes | None:
+        try:
+            return source.read_bytes()
+        except OSError:
+            return None
+
+    def name_at(source: Path, offset: int, name: str) -> bool:
+        data = source_bytes(source)
+        token = name.encode("utf-8")
+        end = offset + len(token)
+        identifier = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+        return (data is not None and data[offset:end] == token
+                and (offset == 0 or data[offset - 1] not in identifier)
+                and (end == len(data) or data[end] not in identifier))
+
     with (gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb")) as stream:
         for declaration in ijson.items(stream, "inner.item"):
             loc = declaration.get("loc", {})
             loc = loc.get("expansionLoc", loc)
             if loc.get("file"):
                 current_file = loc["file"]
+            elif current_file != str(main_file) and isinstance(loc.get("offset"), int) and \
+                    isinstance(declaration.get("name"), str):
+                # Clang sometimes omits `file` after returning from a header.
+                # The byte offset and identifier still identify the main TU.
+                inherited = Path(current_file)
+                if not inherited.is_absolute():
+                    inherited = directory / inherited
+                offset, name = loc["offset"], declaration["name"]
+                if offset >= 0 and not name_at(inherited, offset, name) and name_at(main_file, offset, name):
+                    current_file = str(main_file)
             source = Path(current_file)
             if not source.is_absolute():
                 # Clang emits relative locations against its execution cwd.

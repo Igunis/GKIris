@@ -17,7 +17,7 @@
 | 실행 조건 | initcall, 모듈 로드, 장치 생성, 마운트, 유효한 입력 등 남은 조건 |
 | 미확인 | 증거가 부족한 축을 추측해 채우지 않고 이유와 함께 보류 |
 
-`source_snapshot.json`은 소스 HEAD와 파일 해시를 기록한다. 전체 `common`에는 이미 로컬 변경 13개가 있으므로, HEAD만으로 동일한 입력이라고 간주하지 않는다. 최종 사례집에서는 검토한 파일의 해시도 보존한다.
+각 `source_snapshot*.json`은 소스 HEAD와 검토 파일 해시를 기록한다. HEAD만으로 동일한 입력이라고 간주하지 않는다. 현재 독립 평가 표본은 깨끗한 `android14-6.1 common`의 `00ed7c2479b4cbaa697060c41f683f2e3666edea`에 고정했다. 원래 사례집의 스냅샷은 현재 소스와 별도로 보존한다.
 
 ## 독립성·표본 선정 절차
 
@@ -39,16 +39,28 @@
 - `compare.py`: 미확인·판단 보류를 따로 집계하고, 사례 표본의 판정 정확도와 판단 가능 비율을 분리함.
 - `coverage.py`: 계획한 9개 계열의 사례 수와 보류 표본 최소 수를 검사하되 전 커널 재현율로 해석하지 않음.
 - `known_gaps.md`: 개발용 사례에서 드러난 분석기 연결 누락과 오연결 방지 조건.
+- `holdout_build_gold_00ed7c_20261117.json`: 현재 GKI 빌드의 독립 보류 표본 10건에 대해 원본 `.config`·컴파일 명령·Kbuild·`System.map`을 검토한 빌드 포함 근거. compat `openat2`는 전처리 출력과 ELF 테이블 슬롯도 대조함. 기존 `PENDING_VERIFIED_BUILD` 소스 라벨은 수정하지 않음.
+- `run_build_holdout.py`·`compare_build_gold.py`: 고정된 빌드 근거와 분석 출력의 해시를 대조하고 9계열 보류 표본을 다시 투영·채점함.
 
-현재 작업 공간에서의 형식·스냅샷 확인:
+현재 작업 공간에서의 형식·스냅샷 확인 예시:
 
 ```sh
 python3 evaluation/validate_cases.py --source ../environ/android-kernel-gki/common
 ```
 
-다음 작업은 위 절차대로 계열별 정상·제외·조건부 사례를 더 채우고, 별도 보류
-표본을 고정하는 것이다. 현재 10건은 개발 과정에서 확인할 수 있는 표본이며
-최종 정확도 추정에는 사용하지 않는다.
+2026-11-17에는 `development_cases.json` 및 `additional_cases_00ed7c_20261117.json`,
+`development_*_00ed7c_20261117.json`, `holdout_batch*_00ed7c_20261117.json`의
+독립 사례 45건을 비교 전에 커밋으로 고정했다. 9개 계열 모두 최소 5건과
+holdout 1건을 충족한다. `pilot_cases.json` 3건은 여기에 포함하지 않는다.
+정상·설정 제외·조건부 경로의 판정 가능 비율은 별도로 집계한다.
+
+기존 블록 VFS holdout 1건은 2026-11-17에 분석기 경로 수정의 근거로 사용했으므로
+후속 독립 holdout 집계에서 제외한다. `holdout_block_refresh_00ed7c_20261117.json`의
+device mapper 블록 2건과 대응 스냅샷은 분석 결과를 보기 전에 작성·검증하고
+`output/verification-20261117/holdout-block-refresh-freeze.json`에 파일 해시를 기록했다.
+탐색 비교 뒤 라벨 바이트가 그대로임을 확인하고 `ad62dbe`로 별도 커밋했으며
+커밋 뒤 비교를 다시 실행해 결과가 같음을 확인했다. 현재 비교에서는
+나머지 원래 holdout 8건과 새 블록 2건을 구분해 집계한다.
 
 ```sh
 PYTHONPATH=src ../.venv/bin/python -m evaluation.coverage \
@@ -83,8 +95,30 @@ PYTHONPATH=src ../.venv/bin/python -m evaluation.compare \
   --split pilot --output output/phase1/analyzer-pilot-comparison.json
 ```
 
-현재 `analysis.json`은 아직 없으므로 분석기 비교는 빌드·색인 통합 뒤 수행한다.
-`ARTIFACTS_PROVIDED`는 산출물 파일의 존재만 가리키며 입력들이 동일 빌드에서
-나왔다는 검증이 아니다. 평가 도구는 별도 검증 절차가 갖춰질 때까지 빌드 축을
-`UNKNOWN`으로 투영한다. 실제 기기 실행 결과는 이 도구에 입력되지 않는다.
+현재 GKI의 대표 AST 분석 결과와 비교 자료는
+[`docs/local-verification-20261117.md`](../docs/local-verification-20261117.md)에 기록한다.
+`ARTIFACTS_PROVIDED`는 산출물 파일의 존재만 가리킨다. 별도 빌드 실행 기록과
+입력·산출물 해시가 일치하는 `inventory-link --build-evidence` 결과를
+`project_analysis --linkage`로 지정하면, 컴파일 단위와 유일한 `System.map`
+핸들러 심볼이 확인된 빌트인 사례만 빌드 포함을 판정한다. 시스템 콜은 같은
+분석·빌드의 `--syscall-link` ELF 슬롯 근거가 필요하다. 하나라도 없으면
+`UNKNOWN`으로 보류한다. 실제 기기 실행 결과는 이 도구에 입력되지 않는다.
 비교 결과에는 전체 합계뿐 아니라 계열별 판단 가능 비율과 판정 정확도를 남긴다.
+
+현재 GKI의 독립 빌드 보류 표본은 다음 명령으로 재실행한다. 원래 블록 VFS
+사례는 수정에 사용했으므로 제외했고, compat `openat2`와 새 device mapper
+2건을 포함한다. 빌드 근거 라벨은 결과 투영 전에 `89d29f5`까지 커밋했다.
+
+```sh
+taskset -c 1 nice -n 19 ionice -c 3 /tmp/gki-analyzer-venv/bin/python -m evaluation.run_build_holdout \
+  --gold evaluation/holdout_build_gold_00ed7c_20261117.json \
+  --analysis output/verification-20261117/gki-analysis-v6-representative.json \
+  --linkage output/verification-20261117/linkage-attested-current.json \
+  --syscall-link output/verification-20261117/syscall-link-current.json \
+  --source ../android_gki_kernel/common \
+  --output-dir output/verification-20261117
+```
+
+현재 보류 표본 10건에서 소스·핸들러·빌드 포함은 각각 10/10 일치했고,
+등록 경로는 9건 판정·9건 일치·1건 보류다. 이는 그 표본과 해시가 일치한
+빌드에만 적용된다. 런타임 축은 기기 근거가 없어 채점하지 않았다.

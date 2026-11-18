@@ -20,7 +20,8 @@ def main(argv=None):
     index = sub.add_parser("index", help="Index the whole source, including inactive branches")
     index.add_argument("--source", type=Path, required=True)
     index.add_argument("--output", type=Path, required=True)
-    index.add_argument("--workers", type=int, default=4)
+    index.add_argument("--workers", type=int, default=1,
+                       help="Source parser processes (default: 1 to limit CPU use)")
     index.add_argument("--cache", type=Path, help="Resumable cache of parsed source files")
     build = sub.add_parser("build-import", help="Import config, compilation database and artifacts")
     build.add_argument("--source", type=Path, required=True)
@@ -35,6 +36,19 @@ def main(argv=None):
     inventory.add_argument("--artifact-dir", type=Path, action="append", default=[])
     inventory.add_argument("--origin", choices=["GKI", "VENDOR", "OTHER", "UNKNOWN"], default="UNKNOWN")
     inventory.add_argument("--output", type=Path, required=True)
+    inventory_link = sub.add_parser("inventory-link", help="Join build membership, module ELF/BTF, and optional built-in symbol evidence")
+    inventory_link.add_argument("--build", type=Path, required=True)
+    inventory_link.add_argument("--inventory", type=Path, required=True)
+    inventory_link.add_argument("--analysis", type=Path, required=True)
+    inventory_link.add_argument("--build-evidence", type=Path,
+                                help="Recorded successful build invocation and matching input/artifact hashes")
+    inventory_link.add_argument("--output", type=Path, required=True)
+    syscall_link = sub.add_parser("syscall-link", help="Verify preprocessed arm64 syscall slots against vmlinux and System.map")
+    syscall_link.add_argument("--build", type=Path, required=True)
+    syscall_link.add_argument("--native-evidence", type=Path, required=True)
+    syscall_link.add_argument("--compat-evidence", type=Path, required=True)
+    syscall_link.add_argument("--analysis", type=Path)
+    syscall_link.add_argument("--output", type=Path, required=True)
     collect = sub.add_parser("collect", help="Collect read-only /dev metadata and sampled ADB credentials")
     collect.add_argument("--serial", required=True, help="Explicit adb device/emulator serial")
     collect.add_argument("--adb", default="adb")
@@ -73,6 +87,10 @@ def main(argv=None):
     probe_report.add_argument("--snapshot", type=Path, required=True)
     probe_report.add_argument("--run", type=Path, required=True)
     probe_report.add_argument("--analysis", type=Path)
+    probe_report.add_argument("--build", type=Path)
+    probe_report.add_argument("--vmlinux", type=Path)
+    probe_report.add_argument("--linkage", type=Path)
+    probe_report.add_argument("--syscall-link", type=Path)
     probe_report.add_argument("--prediction", type=Path)
     probe_report.add_argument("--output-dir", type=Path, required=True)
     ast = sub.add_parser("ast", help="Replay sanitized Clang commands and summarize ASTs")
@@ -130,6 +148,17 @@ def main(argv=None):
             write_json(args.output, result)
             print(json.dumps(result["summary"], ensure_ascii=False))
             return 0 if result["summary"]["valid"] else 2
+        elif args.command == "inventory-link":
+            from .linkage import link_inventory
+            result = link_inventory(args.build, args.inventory, args.analysis, args.build_evidence)
+            write_json(args.output, result)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+        elif args.command == "syscall-link":
+            from .syscall_link import verify_syscall_link
+            result = verify_syscall_link(args.build, args.native_evidence,
+                                         args.compat_evidence, args.analysis)
+            write_json(args.output, result)
+            print(json.dumps(result["summary"], ensure_ascii=False))
         elif args.command == "collect":
             from .device import collect_device
             result = collect_device(args.adb, args.serial, args.output_dir, roots=args.root or ('/dev',),
@@ -158,7 +187,9 @@ def main(argv=None):
         elif args.command == "probe-report":
             from .probe_report import write_report
             result = write_report(args.catalog, args.snapshot, args.run, args.output_dir,
-                                  analysis_path=args.analysis, prediction_path=args.prediction)
+                                  analysis_path=args.analysis, prediction_path=args.prediction,
+                                  build_path=args.build, vmlinux_path=args.vmlinux,
+                                  linkage_path=args.linkage, syscall_link_path=args.syscall_link)
             print(json.dumps(result["summary"], ensure_ascii=False))
             return 0 if result["run_status"] == "COMPLETE" else 2
         elif args.command == "ast":

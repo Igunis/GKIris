@@ -71,7 +71,15 @@ try:
     elapsed = time.monotonic() - started
     descendant = int((root / 'ready').read_text())
     stat = Path(f'/proc/{descendant}/stat')
-    active = stat.exists() and stat.read_text().rsplit(')', 1)[1].split()[0] != 'Z'
+    deadline = time.monotonic() + 1
+    while True:
+        try:
+            active = stat.exists() and stat.read_text().rsplit(')', 1)[1].split()[0] not in ('Z', 'X')
+        except FileNotFoundError:
+            active = False
+        if not active or time.monotonic() >= deadline:
+            break
+        time.sleep(.005)
     commands = []
     recovery = recover_run(root / 'ast', on_command=commands.append)
     print(json.dumps(dict(elapsed=elapsed, error=error, manifest=manifest,

@@ -4,6 +4,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -227,8 +228,17 @@ class AdbTransportTests(unittest.TestCase):
         pid = int(pid_file.read_text())
         status = Path(f'/proc/{pid}/stat')
         # A killed descendant can briefly remain an unreaped zombie.
-        if status.exists():
-            self.assertIn(status.read_text().split(') ', 1)[1].split()[0], ('Z', 'X'))
+        deadline = time.monotonic() + 1
+        while status.exists():
+            try:
+                state = status.read_text().split(') ', 1)[1].split()[0]
+            except FileNotFoundError:
+                break
+            if state in ('Z', 'X'):
+                break
+            if time.monotonic() >= deadline:
+                self.fail(f'Descendant remained active after SIGKILL: {state}')
+            time.sleep(0.01)
 
     def test_remote_quoting_keeps_paths_literal(self):
         fake = self.root / 'fake-adb'

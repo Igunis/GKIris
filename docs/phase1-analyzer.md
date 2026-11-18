@@ -19,14 +19,16 @@ Clang AST 확인을 분리한다. 빌드되지 않은 후보도 제외 근거 �
 ### 구현된 모델
 
 - 파일·문자 장치·익명 FD: `file_operations`, misc/cdev 등록, 익명 FD 생성, fops 교체.
+- 특수 inode: `init_special_inode`의 조건부 `inode->i_fop` 대입과 선택된 VFS 연산 객체를 소스 생성 경로로 연결. 실제 inode·장치 존재는 런타임 조건.
 - 블록 장치: `block_device_operations`, disk 등록 및 필드 대입.
 - 소켓: `net_proto_family`, `proto_ops`, `proto`, `inet_protosw` 연결.
 - procfs·seq·debugfs: 파일/연산 등록과 콜백, 일부 선언 매크로.
 - sysfs·configfs: 속성·그룹·타입 컨테이너와 show/store 및 바이너리 콜백.
 - sysctl: ctl_table의 proc_handler와 등록 함수·설정별 스텁.
 - Netlink: family/ops, kernel_cfg, rtnetlink 등록과 콜백.
-- 시스템 콜: ARM64 native/AArch32 테이블의 번호·엔트리·분기. weak alias를
-  포함한 최종 바이너리 구현 증명은 아직 하지 않는다.
+- 시스템 콜: ARM64 native/AArch32 테이블의 번호·엔트리·분기. 별도 `syscall-link`로
+  동일 빌드의 최종 ELF 슬롯 대상과 정적 `-ENOSYS` 본문을 검증한다. 나머지 함수 의미와
+  기기에서의 호출 가능성은 별도로 확인해야 한다.
 
 구현된 모델은 각 계열의 모든 등록 관용구를 지원한다는 뜻이 아니다.
 명령 코드·인자 구조·취약점 탐지·권한 판정·외부 벤더 모듈은 대상 밖이다.
@@ -56,7 +58,7 @@ GKI_TEST_CLANG="$PWD/../environ/android-kernel-gki/prebuilts/clang/host/linux-x8
 
 ```sh
 cd /mnt/d/ssa_android_kernel/environ/android-kernel-gki
-tools/bazel run --jobs=6 //common:kernel_aarch64_compile_commands -- \
+taskset -c 1 nice -n 19 ionice -c 3 tools/bazel run --jobs=1 //common:kernel_aarch64_compile_commands -- \
   /mnt/d/ssa_android_kernel/gki-surface-analyzer/output/phase1/compile_commands.json
 ```
 
@@ -71,11 +73,14 @@ tools/bazel run --jobs=6 //common:kernel_aarch64_compile_commands -- \
 ```sh
 cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
 .venv/bin/gki-surface index --source ../environ/android-kernel-gki/common \
-  --workers 4 --cache output/phase1/index-cache.sqlite3 \
+  --workers 1 --cache output/phase1/index-cache.sqlite3 \
   --output output/phase1/source-index.json
 ```
 
 C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해시한다.
+`--workers`의 기본값도 1이다. 병렬 실행이 필요한 환경에서는 명시적으로 늘릴 수 있다.
+프로세스 워커를 시작할 수 없는 환경에서는 요청한 `--workers` 수와 관계없이
+순차 파싱으로 전환한다. 결과의 파일별 상태와 오류는 동일하게 기록한다.
 다른 아키텍처와 호스트 도구는 대상 외로, Rust/assembly 의미 분석은 미지원으로 표시한다.
 지원 패턴이 없는 C/H 파일에는 `NO_MODELED_INTERFACE_PATTERN`을 기록한다.
 이는 그 파일에 인터페이스가 절대 없다는 증명이 아니다.
@@ -114,6 +119,50 @@ tar 패키지는 디스크에 풀지 않고 읽는다. 링크와 비정규 항�
 오류·메타데이터 충돌·기존 빌드 산출물의 해시 불일치는 진단과 종료 코드 2로 알린다.
 모듈 배치·로드 상태는 `UNKNOWN`, 인터페이스 연결은 `NOT_EVALUATED`로 남긴다.
 제공되지 않은 벤더 파일, TU와 모듈의 연결, 최종 syscall 심볼 연결은 이 목록으로 추정하지 않는다.
+
+전체 분석 결과가 있으면 같은 빌드 입력을 사용해 컴파일 단위와 모듈 소속,
+인터페이스 소스 연결을 별도로 대조한다.
+
+```sh
+.venv/bin/gki-surface inventory-link --build output/phase1/build.json \
+  --inventory output/phase1/inventory.json --analysis output/phase1/analysis.json \
+  --build-evidence /absolute/path/to/observed-build-evidence.json \
+  --output output/phase1/linkage.json
+```
+
+모듈 소속은 컴파일 명령의 모듈 이름, 설정에 따라 선택된 Kbuild 규칙,
+`modules.order`와 해시된 모듈 바이너리가 한 모듈을 가리킬 때만 확인한다.
+인터페이스 연결은 분석 결과의 소스 파일 해시가 컴파일 단위와 일치하는 경우다.
+같은 해시의 직접 `.ko`가 있으면 해당 ELF의 연산 객체에서 핸들러 함수로 향하는
+`R_AARCH64_ABS64` 재배치도 기록한다. 같은 빌드의 해시된 `vmlinux` BTF에서
+연산 객체와 구조체의 크기 및 필드 오프셋이 일치하면 `field_layout`에 남긴다.
+소스 필드 연결까지 Clang AST로 확인된 후보에만 `final_symbol_linkage`를
+`FIELD_RELOCATION_CONFIRMED`로 기록한다. 그 외에는 `UNKNOWN`이다.
+`--build-evidence`는 성공한 빌드 실행 기록과 `.config`·DB·산출물 해시가
+현재 빌드 입력과 일치할 때만 인정한다. 이 경우 빌트인 TU의 유일한
+`System.map` 핸들러 심볼을 확인해 `BUILTIN_LINKED`로 표시한다.
+이 상태는 해당 연산 객체의 필드 재배치 증명이 아니다.
+해당 후보의 전처리 분기 활성화와 모듈 배치·로드도 이 명령으로 확정하지 않는다.
+
+ARM64 syscall 테이블은 `arch/arm64/kernel/sys.c`와 `sys32.c`의 성공한
+Clang 전처리 실행 기록이 있을 때 최종 ELF와 대조할 수 있다.
+
+```sh
+.venv/bin/gki-surface syscall-link --build output/phase1/build.json \
+  --native-evidence /absolute/path/to/native/run-evidence.json \
+  --compat-evidence /absolute/path/to/compat/run-evidence.json \
+  --analysis output/phase1/analysis.json --output output/phase1/syscall-link.json
+```
+
+이 명령은 실행 기록·전처리 출력·현재 `vmlinux`·`System.map`의 해시와
+451개씩의 테이블 슬롯, ELF 함수 주소, 상대 재배치를 대조한다.
+`--analysis`는 생략할 수 있으며 지정하면 ABI·번호가 같은 선언을 함께 기록한다.
+설정상 제외된 선언이나 매크로 별칭은 실제 대상과 이름이 다를 수 있으므로
+각 선언의 `entry_matches_target`을 별도로 보존한다. 기기에서의 호출 가능성과
+접근 정책은 이 정적 연결 결과로 확정하지 않는다.
+정확히 일치하는 ARM64 `-ENOSYS` 반환 코드와 기본 NI 래퍼의 직접 분기가
+확인된 슬롯만 `ENOSYS_STATIC_BODY_CONFIRMED`로 표시한다. 다른 대상의 동작
+의미는 `UNKNOWN`으로 남긴다.
 
 ### 4. Clang 확인
 

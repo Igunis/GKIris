@@ -1,10 +1,13 @@
 import csv
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 from gki_surface.model import SCHEMA, digest, read_json, write_json
+from gki_surface.build_match import verify_build_match, vmlinux_build_id
+from gki_surface.probe import build_runner
 from gki_surface.probe_report import write_report
 
 
@@ -78,6 +81,44 @@ class ProbeReportTests(unittest.TestCase):
                              "reasons": ["synthetic fixture"]}],
         })
 
+    def matched_build(self):
+        if not shutil.which("cc"):
+            self.skipTest("Host C compiler is unavailable")
+        vmlinux = self.root / "vmlinux"
+        build_runner("cc", vmlinux)
+        system_map = self.root / "System.map"
+        system_map.write_text("1234 T null_open\n1234 T __arm64_sys_getpid\n")
+        config_path = self.root / ".config"
+        config_path.write_text("CONFIG_TEST=y\n")
+        compdb_path = self.root / "compile_commands.json"
+        compdb_path.write_text("[]\n")
+        config = {"path": str(config_path), "sha256": digest(config_path)}
+        compdb = {"path": str(compdb_path), "sha256": digest(compdb_path)}
+        artifacts = [{"path": str(vmlinux), "sha256": digest(vmlinux), "exists": True},
+                     {"path": str(system_map), "sha256": digest(system_map), "exists": True}]
+        build_path = self.root / "build.json"
+        write_json(build_path, {"schema": SCHEMA, "kind": "build",
+            "source_root": str(self.root), "target": "synthetic",
+            "config": config, "compile_database": compdb, "artifacts": artifacts})
+        self.evidence_path = self.root / "build-evidence.json"
+        self.evidence_path.write_text(json.dumps({
+            "format": "gki-surface/ast-merge-build-evidence", "version": 1,
+            "source_root": str(self.root), "target": "synthetic",
+            "invocation": {"exit_code": 0}, "config": config, "compile_database": compdb,
+            "artifacts": [{"path": item["path"], "sha256": item["sha256"]}
+                          for item in artifacts]}))
+        self.snapshot["device"] = {"kernel_build_id": {"status": "OBSERVED",
+            "value": vmlinux_build_id(vmlinux), "command_id": "command-00003"}}
+        write_json(self.snapshot_path, self.snapshot)
+        self.run["snapshot_sha256"] = digest(self.snapshot_path)
+        self.run["build_match_evidence"] = verify_build_match(build_path, vmlinux, self.snapshot)
+        self.run["build_match"] = self.run["build_match_evidence"]["state"]
+        write_json(self.run_path, self.run)
+        prediction = read_json(self.prediction_path, "prediction")
+        prediction["snapshot_sha256"] = digest(self.snapshot_path)
+        write_json(self.prediction_path, prediction)
+        return build_path, vmlinux
+
     def test_join_keeps_evidence_axes_and_escapes_html(self):
         report = write_report(self.catalog_path, self.snapshot_path, self.run_path, self.output,
                               analysis_path=self.analysis_path, prediction_path=self.prediction_path)
@@ -97,6 +138,101 @@ class ProbeReportTests(unittest.TestCase):
         document = (self.output / "report.html").read_text()
         self.assertIn("&lt;script&gt;", document)
         self.assertNotIn("<script>", document)
+
+    def test_matched_running_build_and_attested_handler_symbol(self):
+        build_path, vmlinux = self.matched_build()
+        self.assertEqual(self.run["build_match"], "MATCHED")
+        evidence_path = self.evidence_path
+        linkage_path = self.root / "linkage.json"
+        system_map = self.root / "System.map"
+        write_json(linkage_path, {"schema": SCHEMA, "kind": "linkage",
+            "inputs": {"analysis": {"sha256": digest(self.analysis_path)},
+                       "build": {"sha256": digest(build_path)},
+                       "build_evidence": {"path": str(evidence_path),
+                                          "sha256": digest(evidence_path),
+                                          "state": "BUILD_INVOCATION_AND_INPUT_HASHES_MATCHED"}},
+            "interface_links": [{"interface_id": "0123456789abcdef01234567",
+                "membership_state": "BUILTIN_COMPILE_CONTEXT", "build_status": "BUILTIN_LINKED",
+                "handler": "null_open",
+                "builtin_handler_symbol": {"state": "SYSTEM_MAP_SYMBOL_FOUND",
+                                           "symbol": {"name": "null_open"},
+                                           "system_map": {"path": str(system_map),
+                                                          "sha256": digest(system_map)}}}]} )
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                              self.output, analysis_path=self.analysis_path,
+                              prediction_path=self.prediction_path, build_path=build_path,
+                              vmlinux_path=vmlinux, linkage_path=linkage_path)
+        self.assertEqual(report["rows"][0]["binary_inclusion"],
+                         "HANDLER_SYMBOL_IN_RUNNING_BINARY")
+        self.assertEqual(report["summary"]["binary_inclusion"],
+                         {"HANDLER_SYMBOL_IN_RUNNING_BINARY": 1})
+        self.run["status"] = "PARTIAL"
+        self.run["diagnostics"] = [{"reason": "STATE_CHANGED"}]
+        write_json(self.run_path, self.run)
+        changed = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                               self.root / "changed-report", analysis_path=self.analysis_path,
+                               build_path=build_path, vmlinux_path=vmlinux,
+                               linkage_path=linkage_path)
+        self.assertEqual(changed["rows"][0]["binary_inclusion"], "UNKNOWN")
+        system_map.write_text("1234 T other_open\n")
+        with self.assertRaisesRegex(ValueError, "linkage provenance"):
+            write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                         self.root / "stale-report", analysis_path=self.analysis_path,
+                         build_path=build_path, vmlinux_path=vmlinux,
+                         linkage_path=linkage_path)
+        system_map.write_text("1234 T null_open\n1234 T __arm64_sys_getpid\n")
+        evidence = json.loads(evidence_path.read_text())
+        evidence["invocation"]["exit_code"] = 1
+        evidence_path.write_text(json.dumps(evidence))
+        linkage = read_json(linkage_path, "linkage")
+        linkage["inputs"]["build_evidence"]["sha256"] = digest(evidence_path)
+        write_json(linkage_path, linkage)
+        with self.assertRaisesRegex(ValueError, "Build attestation metadata"):
+            write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                         self.root / "false-attestation", analysis_path=self.analysis_path,
+                         build_path=build_path, vmlinux_path=vmlinux,
+                         linkage_path=linkage_path)
+
+    def test_matched_running_build_and_verified_syscall_slot(self):
+        build_path, vmlinux = self.matched_build()
+        self.catalog["specs"][0]["operation"] = {"kind": "getpid"}
+        self.catalog["specs"][0]["success"] = "PID_POSITIVE"
+        self.catalog["specs"][0]["abis"] = ["arm64-v8a"]
+        write_json(self.catalog_path, self.catalog)
+        self.run["catalog_sha256"] = digest(self.catalog_path)
+        self.run["runner_abi"] = "arm64-v8a"
+        write_json(self.run_path, self.run)
+        prediction = read_json(self.prediction_path, "prediction")
+        prediction["catalog_sha256"] = digest(self.catalog_path)
+        write_json(self.prediction_path, prediction)
+        self.analysis["interfaces"] = []
+        self.analysis["syscalls"] = [{"id": "0123456789abcdef01234567",
+            "entry": "__arm64_sys_getpid", "abi": "native", "source": {"path": "table.h"}}]
+        write_json(self.analysis_path, self.analysis)
+        system_map = self.root / "System.map"
+        syscall_link_path = self.root / "syscall-link.json"
+        write_json(syscall_link_path, {"schema": SCHEMA, "kind": "syscall-link",
+            "inputs": {"analysis": {"sha256": digest(self.analysis_path)},
+                       "build": {"sha256": digest(build_path)},
+                       "vmlinux": {"sha256": digest(vmlinux)},
+                       "system_map": {"path": str(system_map), "sha256": digest(system_map)}},
+            "slots": [{"abi": "native", "number": 172, "target_symbol": "__arm64_sys_getpid",
+                "target_address": "0x1234", "state": "ELF_TABLE_TARGET_CONFIRMED",
+                "analysis_number_declarations": [{"id": "0123456789abcdef01234567",
+                                                  "entry_matches_target": True}]}]})
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                              self.output, analysis_path=self.analysis_path,
+                              build_path=build_path, vmlinux_path=vmlinux,
+                              syscall_link_path=syscall_link_path)
+        self.assertEqual(report["rows"][0]["binary_inclusion"],
+                         "SYSCALL_SLOT_IN_RUNNING_BINARY")
+        self.run["runner_abi"] = "armeabi-v7a"
+        write_json(self.run_path, self.run)
+        other_abi = write_report(self.catalog_path, self.snapshot_path, self.run_path,
+                                 self.root / "wrong-abi", analysis_path=self.analysis_path,
+                                 build_path=build_path, vmlinux_path=vmlinux,
+                                 syscall_link_path=syscall_link_path)
+        self.assertEqual(other_abi["rows"][0]["binary_inclusion"], "UNKNOWN")
 
     def test_provenance_mismatch_fails_before_output(self):
         self.snapshot["id"] = "other"

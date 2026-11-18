@@ -47,6 +47,13 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(self.analyzer.resolve('ops', 'unit.c', ambiguous), [])
         self.assertEqual(self.analyzer.resolve('absent', 'unit.c', collection), [])
 
+    def test_inactive_header_stub_does_not_shadow_external_definition(self):
+        disabled = {'path': 'header.h', 'name': 'ops', 'guard': 'defined(CONFIG_MISSING)',
+                    'static': True}
+        external = {'path': 'elsewhere.c', 'name': 'ops', 'guard': '1', 'static': False}
+        self.assertEqual(self.analyzer.resolve('ops', 'unit.c', {'ops': [disabled, external]}),
+                         [external])
+
     def test_index_cli_reports_partial_failure_with_durable_file_error(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -6,6 +6,7 @@ record contents rather than stopping at byte-integrity checks.
 from __future__ import annotations
 
 import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -189,6 +190,30 @@ class AstMergeAnalyzerRecordTests(unittest.TestCase):
             interfaces = {row["object"]: row for row in analyzer.run()["interfaces"]}
             self.assertEqual(interfaces["fixture_fops_0"]["binding_state"], "CLANG_CONFIRMED")
             self.assertEqual(interfaces["fixture_fops_1"]["binding_state"], "SOURCE_CANDIDATE")
+
+    def test_header_path_with_matching_translation_unit_and_line(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture, facts, _ = self.make_fixture(Path(temporary))
+            header = fixture.source_root / "header.h"
+            header.write_text("/* A preceding declaration's reported file. */\n")
+            index = index_tree(fixture.source_root)
+            fact = facts[0] | {"path": "header.h",
+                               "source_sha256": hashlib.sha256(header.read_bytes()).hexdigest()}
+            command = fixture.build["commands"][0]
+            entry = {key: command[key] for key in ("id", "file", "source_sha256", "module")}
+            entry["status"] = "OK"
+            ast = {"source_root": str(fixture.source_root),
+                   "config_sha256": fixture.build["config"]["sha256"],
+                   "entries": [entry], "facts": [fact], "functions": []}
+            with Analyzer(index, fixture.build, ast) as analyzer:
+                interfaces = {row["object"]: row for row in analyzer.run()["interfaces"]}
+            self.assertEqual(interfaces["fixture_fops_0"]["binding_state"], "CLANG_CONFIRMED")
+            self.assertEqual(interfaces["fixture_fops_1"]["binding_state"], "SOURCE_CANDIDATE")
+
+            ast["facts"] = [fact | {"line": fact["line"] + 1}]
+            with Analyzer(index, fixture.build, ast) as analyzer:
+                interfaces = {row["object"]: row for row in analyzer.run()["interfaces"]}
+            self.assertEqual(interfaces["fixture_fops_0"]["binding_state"], "SOURCE_CANDIDATE")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # 작업 요약과 인계 상태
 
 > 이 문서는 초기 팀 환경의 역사 기록이다. 아래 로컬 수정13개·58시험·output 경로를 현재 sky 입력/수치로 읽지 않는다.
+> 현재 다운로드한 GKI의 빌드·전체 소스 색인·AST 진행과 남은 완료 조건은 [로컬 검증](local-verification-20261117.md) 및 [구현 완료 추적](IMPLEMENTATION_STATUS.md)을 따른다.
 > 현재 sky는 README clean 원본(팀13 미반영)을 사용했고145시험은 최신 독립 검수에서 통과했다.
 > [현재 인계](sky-final-handoff.md) · [개인 1차 기준 대조](sky-phase1-acceptance.md). 개인 기준 대조는 [독립 검수](evidence/phase1-final-20261029/REVIEW.txt) 통과. [쉬운 제출 요약](sky-submission.md).
 

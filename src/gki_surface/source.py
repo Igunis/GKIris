@@ -623,7 +623,7 @@ def source_scope(relative: str) -> str:
     return "TARGET"
 
 
-def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | None = None) -> dict:
+def index_tree(root: Path, progress=None, workers: int = 4, cache_path: Path | None = None) -> dict:
     root = root.resolve()
     result = {"schema": SCHEMA, "kind": "index", "rule_version": RULE_VERSION,
               "source_root": str(root), "architecture": "arm64", "files": [],

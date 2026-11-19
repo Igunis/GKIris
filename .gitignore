@@ -18,11 +18,12 @@ coverage.xml
 htmlcov/
 
 # Build and analyzer outputs
-build/
-dist/
+/build/
+/dist/
 /output/
 *.sqlite3
 *.sqlite3-journal
+*.log
 
 # Editor, operating-system, and temporary files
 *.tmp
@@ -30,6 +31,9 @@ dist/
 *.swp
 *.swo
 *.bak
+*.orig
+*.rej
+*.part
 *~
 .DS_Store
 Thumbs.db

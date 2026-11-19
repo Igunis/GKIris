@@ -73,12 +73,12 @@ taskset -c 1 nice -n 19 ionice -c 3 tools/bazel run --jobs=1 //common:kernel_aar
 ```sh
 cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
 .venv/bin/gki-surface index --source ../environ/android-kernel-gki/common \
-  --workers 1 --cache output/phase1/index-cache.sqlite3 \
+  --cache output/phase1/index-cache.sqlite3 \
   --output output/phase1/source-index.json
 ```
 
 C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해시한다.
-`--workers`의 기본값도 1이다. 병렬 실행이 필요한 환경에서는 명시적으로 늘릴 수 있다.
+`--workers`의 기본값은 4다. 필요하면 환경에 맞게 1~16 사이에서 조정할 수 있다.
 프로세스 워커를 시작할 수 없는 환경에서는 요청한 `--workers` 수와 관계없이
 순차 파싱으로 전환한다. 결과의 파일별 상태와 오류는 동일하게 기록한다.
 다른 아키텍처와 호스트 도구는 대상 외로, Rust/assembly 의미 분석은 미지원으로 표시한다.

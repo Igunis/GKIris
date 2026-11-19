@@ -20,8 +20,8 @@ def main(argv=None):
     index = sub.add_parser("index", help="Index the whole source, including inactive branches")
     index.add_argument("--source", type=Path, required=True)
     index.add_argument("--output", type=Path, required=True)
-    index.add_argument("--workers", type=int, default=1,
-                       help="Source parser processes (default: 1 to limit CPU use)")
+    index.add_argument("--workers", type=int, default=4,
+                       help="Source parser processes (default: 4)")
     index.add_argument("--cache", type=Path, help="Resumable cache of parsed source files")
     build = sub.add_parser("build-import", help="Import config, compilation database and artifacts")
     build.add_argument("--source", type=Path, required=True)

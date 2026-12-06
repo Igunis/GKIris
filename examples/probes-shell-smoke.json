@@ -1,0 +1,74 @@
+{
+  "schema": "gki-surface/2",
+  "kind": "probe_catalog",
+  "specs": [
+    {
+      "id": "null-open",
+      "version": "1",
+      "purpose": "Check one read-only direct open of the selected null character device",
+      "subject": "ADB_SHELL",
+      "abis": ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
+      "operation": {"kind": "openat", "path": "/dev/null", "mode": "read", "nonblocking": true},
+      "evidence": [
+        {"kind": "SOURCE", "reference": "drivers/char/mem.c:null_fops and memdev registration; verify in the target build"},
+        {"kind": "NORMAL_USE", "reference": "Normal use redirects unwanted read input from /dev/null"}
+      ],
+      "preconditions": ["Review the node type and identity in the target snapshot", "Confirm a direct read-only open is acceptable on this device"],
+      "success": "OPEN_SUCCEEDED",
+      "cleanup": "Close the acquired descriptor immediately; inspect cleanup_errno",
+      "state_changes": [],
+      "timeout_seconds": 3
+    },
+    {
+      "id": "zero-open",
+      "version": "1",
+      "purpose": "Check one read-only direct open of the selected zero character device",
+      "subject": "ADB_SHELL",
+      "abis": ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
+      "operation": {"kind": "openat", "path": "/dev/zero", "mode": "read", "nonblocking": true},
+      "evidence": [
+        {"kind": "SOURCE", "reference": "drivers/char/mem.c:zero_fops and memdev registration; verify in the target build"},
+        {"kind": "NORMAL_USE", "reference": "Normal use obtains zero-filled bytes from /dev/zero"}
+      ],
+      "preconditions": ["Review the node type and identity in the target snapshot", "Confirm a direct read-only open is acceptable on this device"],
+      "success": "OPEN_SUCCEEDED",
+      "cleanup": "Close the acquired descriptor immediately; inspect cleanup_errno",
+      "state_changes": [],
+      "timeout_seconds": 3
+    },
+    {
+      "id": "urandom-open",
+      "version": "1",
+      "purpose": "Check one read-only direct open of the selected urandom character device",
+      "subject": "ADB_SHELL",
+      "abis": ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
+      "operation": {"kind": "openat", "path": "/dev/urandom", "mode": "read", "nonblocking": true},
+      "evidence": [
+        {"kind": "SOURCE", "reference": "drivers/char/random.c:urandom_fops and memdev registration; verify in the target build"},
+        {"kind": "NORMAL_USE", "reference": "Normal use obtains random bytes from /dev/urandom"}
+      ],
+      "preconditions": ["Review the node type and identity in the target snapshot", "Confirm a direct read-only open is acceptable on this device"],
+      "success": "OPEN_SUCCEEDED",
+      "cleanup": "Close the acquired descriptor immediately; inspect cleanup_errno",
+      "state_changes": [],
+      "timeout_seconds": 3
+    },
+    {
+      "id": "getpid",
+      "version": "1",
+      "purpose": "Check a normal zero-argument getpid syscall in the probe context",
+      "subject": "ADB_SHELL",
+      "abis": ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
+      "operation": {"kind": "getpid"},
+      "evidence": [
+        {"kind": "SOURCE", "reference": "kernel/sys.c:SYSCALL_DEFINE0(getpid); verify in the target build"},
+        {"kind": "NORMAL_USE", "reference": "Normal process identification uses getpid() without arguments"}
+      ],
+      "preconditions": ["Confirm the probe process is allowed to run in the selected subject context"],
+      "success": "PID_POSITIVE",
+      "cleanup": "No acquired resource",
+      "state_changes": [],
+      "timeout_seconds": 3
+    }
+  ]
+}

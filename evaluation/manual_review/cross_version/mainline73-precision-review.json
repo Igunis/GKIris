@@ -1,0 +1,264 @@
+{
+  "schema": "agent-source-path-precision-review/1",
+  "selection": {
+    "seed": "20261126:path-positive",
+    "families": [
+      "block",
+      "file",
+      "filesystem",
+      "socket",
+      "procfs",
+      "seq",
+      "sysfs",
+      "configfs",
+      "sysctl",
+      "netlink"
+    ],
+    "rule": "minimum SHA-256(seed:family:candidate_id) among resolved-handler CONDITIONAL candidates with a rooted CONDITIONAL path"
+  },
+  "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel-source-analyzer/output/cross-validation-20261126/mainline-7.3",
+  "cases": [
+    {
+      "family": "block",
+      "candidate_id": "3d78f1a91ceaff6033bd2a4f",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/scsi/sr.c",
+          "line": 592,
+          "claim": "sr_bdops.open names sr_block_open",
+          "sha256": "f830c469bf357ad689165e24038cfa642034877eb33cb80c97bfbcbef26e7092"
+        },
+        {
+          "path": "drivers/scsi/sr.c",
+          "line": 656,
+          "claim": "disk operations point to sr_bdops",
+          "sha256": "f830c469bf357ad689165e24038cfa642034877eb33cb80c97bfbcbef26e7092"
+        },
+        {
+          "path": "drivers/scsi/sr.c",
+          "line": 704,
+          "claim": "SCSI optical disk is added",
+          "sha256": "f830c469bf357ad689165e24038cfa642034877eb33cb80c97bfbcbef26e7092"
+        }
+      ]
+    },
+    {
+      "family": "file",
+      "candidate_id": "83ef9047b3067d9b5475d8e3",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/hwtracing/stm/core.c",
+          "line": 852,
+          "claim": "stm_fops.compat_ioctl names compat_ptr_ioctl",
+          "sha256": "46ef68f810fcab919dc9d9699b4330c93c9cba9df1d4a8cc3bef13a24209be5c"
+        },
+        {
+          "path": "drivers/hwtracing/stm/core.c",
+          "line": 880,
+          "claim": "register_chrdev uses stm_fops",
+          "sha256": "46ef68f810fcab919dc9d9699b4330c93c9cba9df1d4a8cc3bef13a24209be5c"
+        }
+      ]
+    },
+    {
+      "family": "filesystem",
+      "candidate_id": "4d042e9a8c3699f248c90be8",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "fs/fuse/inode.c",
+          "line": 2022,
+          "claim": "fuseblk_fs_type.init_fs_context names fuse_init_fs_context",
+          "sha256": "fb4b49a0b0a0b3b32c4e42c6605963d6805d5555249a8aae6bbc3e8ba26003c7"
+        },
+        {
+          "path": "fs/fuse/inode.c",
+          "line": 2031,
+          "claim": "fuseblk_fs_type is registered",
+          "sha256": "fb4b49a0b0a0b3b32c4e42c6605963d6805d5555249a8aae6bbc3e8ba26003c7"
+        }
+      ]
+    },
+    {
+      "family": "socket",
+      "candidate_id": "28664c6fffffe3cceefbf2d8",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "net/unix/af_unix.c",
+          "line": 1019,
+          "claim": "unix_dgram_ops.sendmsg names unix_dgram_sendmsg",
+          "sha256": "af72e63329169d9bda2b7b0b151cc793f53ce214d60c23fa0d186324780992a9"
+        },
+        {
+          "path": "net/unix/af_unix.c",
+          "line": 1171,
+          "claim": "datagram socket receives unix_dgram_ops",
+          "sha256": "af72e63329169d9bda2b7b0b151cc793f53ce214d60c23fa0d186324780992a9"
+        },
+        {
+          "path": "net/unix/af_unix.c",
+          "line": 3969,
+          "claim": "Unix socket family is registered",
+          "sha256": "af72e63329169d9bda2b7b0b151cc793f53ce214d60c23fa0d186324780992a9"
+        }
+      ]
+    },
+    {
+      "family": "procfs",
+      "candidate_id": "2570cda7b1018b6a21c20f5b",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "sound/core/info.c",
+          "line": 404,
+          "claim": "snd_info_text_entry_ops.proc_write names snd_info_text_entry_write",
+          "sha256": "3cdfc0db668b41570546b5f3890adb3e03a4c0c4e6334efa0ab0bfa9f7c64c11"
+        },
+        {
+          "path": "sound/core/info.c",
+          "line": 792,
+          "claim": "proc entry selects snd_info_text_entry_ops",
+          "sha256": "3cdfc0db668b41570546b5f3890adb3e03a4c0c4e6334efa0ab0bfa9f7c64c11"
+        },
+        {
+          "path": "sound/core/info.c",
+          "line": 793,
+          "claim": "proc_create_data publishes the entry",
+          "sha256": "3cdfc0db668b41570546b5f3890adb3e03a4c0c4e6334efa0ab0bfa9f7c64c11"
+        }
+      ]
+    },
+    {
+      "family": "seq",
+      "candidate_id": "43a64fe132b74af60e2bdf4b",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/scsi/hisi_sas/hisi_sas_v3_hw.c",
+          "line": 3790,
+          "claim": "show attribute macro names debugfs_cq_v3_hw_show",
+          "sha256": "de60c1e21a55ebe56489e68f3fd013002c7a1c2d74e9177131918f19b2df56b2"
+        },
+        {
+          "path": "drivers/scsi/hisi_sas/hisi_sas_v3_hw.c",
+          "line": 3953,
+          "claim": "debugfs_create_file publishes CQ show operations",
+          "sha256": "de60c1e21a55ebe56489e68f3fd013002c7a1c2d74e9177131918f19b2df56b2"
+        }
+      ]
+    },
+    {
+      "family": "sysfs",
+      "candidate_id": "c1bdce05bdb684e1c1fb909f",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/acpi/dptf/dptf_pch_fivr.c",
+          "line": 97,
+          "claim": "store callback is defined by PCH_FIVR_STORE",
+          "sha256": "8f3cc964240221161acbcb55398455fb598d75f99cb7fee7bc47086f81ee81c6"
+        },
+        {
+          "path": "drivers/acpi/dptf/dptf_pch_fivr.c",
+          "line": 100,
+          "claim": "DEVICE_ATTR_RW binds freq_mhz_high_clock",
+          "sha256": "8f3cc964240221161acbcb55398455fb598d75f99cb7fee7bc47086f81ee81c6"
+        },
+        {
+          "path": "drivers/acpi/dptf/dptf_pch_fivr.c",
+          "line": 107,
+          "claim": "attribute is included in the group",
+          "sha256": "8f3cc964240221161acbcb55398455fb598d75f99cb7fee7bc47086f81ee81c6"
+        },
+        {
+          "path": "drivers/acpi/dptf/dptf_pch_fivr.c",
+          "line": 134,
+          "claim": "sysfs_create_group publishes the group",
+          "sha256": "8f3cc964240221161acbcb55398455fb598d75f99cb7fee7bc47086f81ee81c6"
+        }
+      ]
+    },
+    {
+      "family": "configfs",
+      "candidate_id": "7bbdacad456e76b0e1b9e6d0",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "fs/ocfs2/cluster/nodemanager.c",
+          "line": 751,
+          "claim": "group drop_item names o2nm_cluster_group_drop_item",
+          "sha256": "ca4d22f14b2cba050fe6c7e8dd752f9fadc28d1822af080bebd396191b2e122a"
+        },
+        {
+          "path": "fs/ocfs2/cluster/nodemanager.c",
+          "line": 755,
+          "claim": "cluster group links group operations",
+          "sha256": "ca4d22f14b2cba050fe6c7e8dd752f9fadc28d1822af080bebd396191b2e122a"
+        },
+        {
+          "path": "fs/ocfs2/cluster/nodemanager.c",
+          "line": 863,
+          "claim": "cluster subsystem is registered",
+          "sha256": "ca4d22f14b2cba050fe6c7e8dd752f9fadc28d1822af080bebd396191b2e122a"
+        }
+      ]
+    },
+    {
+      "family": "sysctl",
+      "candidate_id": "2f26d97517c4c6a880fbe070",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/md/md.c",
+          "line": 319,
+          "claim": "raid sysctl entry names proc_dointvec",
+          "sha256": "5e9439bd8b4c42a721c992956b7c58cfbf13abf3414e5ac4cceb0c76a32f021a"
+        },
+        {
+          "path": "drivers/md/md.c",
+          "line": 10778,
+          "claim": "raid sysctl table is registered",
+          "sha256": "5e9439bd8b4c42a721c992956b7c58cfbf13abf3414e5ac4cceb0c76a32f021a"
+        }
+      ]
+    },
+    {
+      "family": "netlink",
+      "candidate_id": "8d8c4a4d3ff52bb81c5ec360",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/thermal/thermal_netlink.c",
+          "line": 865,
+          "claim": "thermal genl operation doit names thermal_genl_cmd_doit",
+          "sha256": "7d1eba2eecf9ffb3218e9993714d90a5c3c1699dd1a959dcb65c15c0611e100e"
+        },
+        {
+          "path": "drivers/thermal/thermal_netlink.c",
+          "line": 912,
+          "claim": "thermal family links thermal_genl_ops",
+          "sha256": "7d1eba2eecf9ffb3218e9993714d90a5c3c1699dd1a959dcb65c15c0611e100e"
+        },
+        {
+          "path": "drivers/thermal/thermal_netlink.c",
+          "line": 931,
+          "claim": "thermal generic Netlink family is registered",
+          "sha256": "7d1eba2eecf9ffb3218e9993714d90a5c3c1699dd1a959dcb65c15c0611e100e"
+        }
+      ]
+    }
+  ]
+}

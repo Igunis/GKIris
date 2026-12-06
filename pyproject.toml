@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "GKIris"
+version = "0.3.0"
+description = "GKIris Android kernel interface analyzer with configuration and build evidence"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["tree-sitter==0.25.2", "tree-sitter-c==0.24.1", "ijson==3.4.0.post0"]
+
+[project.urls]
+Repository = "https://github.com/Igunis/kernel-source-analyzer"
+
+[project.scripts]
+gkiris = "gki_surface.cli:main"
+gki-surface = "gki_surface.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gki_surface = ["probe_runner.c"]

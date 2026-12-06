@@ -1,0 +1,54 @@
+[
+  {
+    "id": "DEV-PROC-UPTIME-001", "split": "development", "family": "procfs", "abi": "abi_neutral",
+    "endpoint": "procfs entry named uptime", "operation": "show", "object": "proc_create_single(uptime) modeled seq operations", "handler": "uptime_proc_show",
+    "analysis_locator": {"path": "fs/proc/uptime.c", "operation": "show", "handler": "uptime_proc_show"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_PROC_FS"],
+    "runtime_conditions": ["proc_uptime_init executes", "proc_create_single succeeds", "procfs is mounted"],
+    "evidence": [
+      {"path": "fs/Makefile", "line": 58, "claim": "CONFIG_PROC_FS selects the proc directory"},
+      {"path": "fs/proc/Makefile", "line": 23, "claim": "uptime.o is included in proc-y"},
+      {"path": "fs/proc/uptime.c", "line": 12, "claim": "uptime_proc_show is defined"},
+      {"path": "fs/proc/uptime.c", "line": 45, "claim": "proc_create_single names uptime and passes uptime_proc_show"},
+      {"path": "fs/proc/uptime.c", "line": 49, "claim": "proc_uptime_init is an fs_initcall"}
+    ],
+    "limitations": ["the seq operations object is modeled from the source call", "actual proc entry creation was not observed"]
+  },
+  {
+    "id": "DEV-PROC-MEMINFO-001", "split": "development", "family": "procfs", "abi": "abi_neutral",
+    "endpoint": "procfs entry named meminfo", "operation": "show", "object": "proc_create_single(meminfo) modeled seq operations", "handler": "meminfo_proc_show",
+    "analysis_locator": {"path": "fs/proc/meminfo.c", "operation": "show", "handler": "meminfo_proc_show"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_PROC_FS"],
+    "runtime_conditions": ["proc_meminfo_init executes", "proc_create_single succeeds", "procfs is mounted"],
+    "evidence": [
+      {"path": "fs/Makefile", "line": 58, "claim": "CONFIG_PROC_FS selects the proc directory"},
+      {"path": "fs/proc/Makefile", "line": 21, "claim": "meminfo.o is included in proc-y"},
+      {"path": "fs/proc/meminfo.c", "line": 34, "claim": "meminfo_proc_show is defined"},
+      {"path": "fs/proc/meminfo.c", "line": 174, "claim": "proc_create_single names meminfo and passes meminfo_proc_show"},
+      {"path": "fs/proc/meminfo.c", "line": 178, "claim": "proc_meminfo_init is an fs_initcall"}
+    ],
+    "limitations": ["the seq operations object is modeled from the source call", "actual proc entry creation was not observed"]
+  },
+  {
+    "id": "DEV-DEBUGFS-KPROBES-ENABLED-READ-001", "split": "development", "family": "debugfs", "abi": "abi_neutral",
+    "endpoint": "debugfs kprobes/enabled file", "operation": "read", "object": "fops_kp", "handler": "read_enabled_file_bool",
+    "analysis_locator": {"path": "kernel/kprobes.c", "object": "fops_kp", "operation": "read", "handler": "read_enabled_file_bool"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_KPROBES", "CONFIG_DEBUG_FS"],
+    "runtime_conditions": ["debugfs_kprobe_init executes", "debugfs_create_dir and debugfs_create_file succeed", "debugfs is mounted"],
+    "evidence": [
+      {"path": "kernel/Makefile", "line": 88, "claim": "CONFIG_KPROBES selects kprobes.o"},
+      {"path": "kernel/kprobes.c", "line": 2991, "claim": "read_enabled_file_bool is defined"},
+      {"path": "kernel/kprobes.c", "line": 3023, "claim": "fops_kp.read names read_enabled_file_bool"},
+      {"path": "kernel/kprobes.c", "line": 3032, "claim": "kprobes debugfs directory is created"},
+      {"path": "kernel/kprobes.c", "line": 3036, "claim": "enabled debugfs file is created with fops_kp"},
+      {"path": "kernel/kprobes.c", "line": 3044, "claim": "debugfs_kprobe_init is a late_initcall"}
+    ],
+    "limitations": ["debugfs mount and actual file creation were not observed"]
+  }
+]

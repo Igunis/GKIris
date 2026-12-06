@@ -1,0 +1,270 @@
+{
+  "schema": "agent-source-path-precision-review/1",
+  "selection": {
+    "seed": "20261126:path-positive",
+    "families": [
+      "block",
+      "file",
+      "filesystem",
+      "socket",
+      "procfs",
+      "seq",
+      "sysfs",
+      "configfs",
+      "sysctl",
+      "netlink"
+    ],
+    "rule": "minimum SHA-256(seed:family:candidate_id) among resolved-handler CONDITIONAL candidates with a rooted CONDITIONAL path"
+  },
+  "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/android_gki_kernel/common",
+  "cases": [
+    {
+      "family": "block",
+      "candidate_id": "6f961a391d821ef2a0e63726",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/block/loop.c",
+          "line": 1766,
+          "claim": "lo_fops.free_disk names lo_free_disk",
+          "sha256": "059cadd3fbccda0c49185cbacbb1b3af0e0804b6b1085458eb44d95f023c2adf"
+        },
+        {
+          "path": "drivers/block/loop.c",
+          "line": 2064,
+          "claim": "loop disk uses lo_fops",
+          "sha256": "059cadd3fbccda0c49185cbacbb1b3af0e0804b6b1085458eb44d95f023c2adf"
+        },
+        {
+          "path": "drivers/block/loop.c",
+          "line": 2071,
+          "claim": "loop disk is added",
+          "sha256": "059cadd3fbccda0c49185cbacbb1b3af0e0804b6b1085458eb44d95f023c2adf"
+        }
+      ]
+    },
+    {
+      "family": "file",
+      "candidate_id": "a0c5d428ae6521fc2d64c51b",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/media/v4l2-core/v4l2-dev.c",
+          "line": 475,
+          "claim": "v4l2_fops.read names v4l2_read",
+          "sha256": "19d6f0a11eb156dd08801d7d49da8bef437b33824d11ac17ffe9a5e910e6c05a"
+        },
+        {
+          "path": "drivers/media/v4l2-core/v4l2-dev.c",
+          "line": 1021,
+          "claim": "cdev operations point to v4l2_fops",
+          "sha256": "19d6f0a11eb156dd08801d7d49da8bef437b33824d11ac17ffe9a5e910e6c05a"
+        },
+        {
+          "path": "drivers/media/v4l2-core/v4l2-dev.c",
+          "line": 1023,
+          "claim": "cdev is added",
+          "sha256": "19d6f0a11eb156dd08801d7d49da8bef437b33824d11ac17ffe9a5e910e6c05a"
+        }
+      ]
+    },
+    {
+      "family": "filesystem",
+      "candidate_id": "fda834ed2bf690879bbd3f80",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "security/inode.c",
+          "line": 72,
+          "claim": "securityfs fs_type.init_fs_context names securityfs_init_fs_context",
+          "sha256": "d764e65755dccc068fbd2221a154ebd9979b1eef43a92e3f6292076edc0019bc"
+        },
+        {
+          "path": "security/inode.c",
+          "line": 337,
+          "claim": "fs_type is registered",
+          "sha256": "d764e65755dccc068fbd2221a154ebd9979b1eef43a92e3f6292076edc0019bc"
+        }
+      ]
+    },
+    {
+      "family": "socket",
+      "candidate_id": "024ce822953cd3d00977f948",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "net/ipv6/af_inet6.c",
+          "line": 707,
+          "claim": "inet6_stream_ops.getname names inet6_getname",
+          "sha256": "d3f52cf0978e2b2fe502ab192dfe04aef10ace1a5c1be40c9b2f8f5bfb16ba3e"
+        },
+        {
+          "path": "net/ipv6/tcp_ipv6.c",
+          "line": 2202,
+          "claim": "TCPv6 switch uses inet6_stream_ops",
+          "sha256": "feb97e89e2e9f62452822050e36a94d795a2fbd2ba73ce9c956e651c118266eb"
+        },
+        {
+          "path": "net/ipv6/tcp_ipv6.c",
+          "line": 2232,
+          "claim": "TCPv6 switch is registered",
+          "sha256": "feb97e89e2e9f62452822050e36a94d795a2fbd2ba73ce9c956e651c118266eb"
+        }
+      ]
+    },
+    {
+      "family": "procfs",
+      "candidate_id": "ce0d47b08d3dedc9eedd61ad",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/zorro/proc.c",
+          "line": 61,
+          "claim": "bus_zorro_proc_ops.proc_read names proc_bus_zorro_read",
+          "sha256": "bb33a283c1dec174ee76bc0bc3d2228a5e7b5f922afa830983b0644b123716d4"
+        },
+        {
+          "path": "drivers/zorro/proc.c",
+          "line": 106,
+          "claim": "proc_create_data creates a Zorro entry",
+          "sha256": "bb33a283c1dec174ee76bc0bc3d2228a5e7b5f922afa830983b0644b123716d4"
+        },
+        {
+          "path": "drivers/zorro/proc.c",
+          "line": 107,
+          "claim": "proc entry uses bus_zorro_proc_ops",
+          "sha256": "bb33a283c1dec174ee76bc0bc3d2228a5e7b5f922afa830983b0644b123716d4"
+        }
+      ]
+    },
+    {
+      "family": "seq",
+      "candidate_id": "c5dca2b96d8248f2d9b6b463",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/hid/hid-debug.c",
+          "line": 1232,
+          "claim": "show attribute macro names hid_debug_rdesc_show",
+          "sha256": "f701042a42ec073f1bfa11eac84bd7e84f558b7ab4c2e7f3313da9c3bd1f8456"
+        },
+        {
+          "path": "drivers/hid/hid-debug.c",
+          "line": 1247,
+          "claim": "debugfs_create_file publishes hid_debug_rdesc_fops",
+          "sha256": "f701042a42ec073f1bfa11eac84bd7e84f558b7ab4c2e7f3313da9c3bd1f8456"
+        }
+      ]
+    },
+    {
+      "family": "sysfs",
+      "candidate_id": "730f17433fc65ad756a2e2a8",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "net/core/net-sysfs.c",
+          "line": 1197,
+          "claim": "netdev_queue_sysfs_ops.show names netdev_queue_attr_show",
+          "sha256": "d1f36a261cc75815609efc2eda8cb976dd8f4d7a1960398b1bbe1772b22106b3"
+        },
+        {
+          "path": "net/core/net-sysfs.c",
+          "line": 1641,
+          "claim": "queue ktype links sysfs operations",
+          "sha256": "d1f36a261cc75815609efc2eda8cb976dd8f4d7a1960398b1bbe1772b22106b3"
+        },
+        {
+          "path": "net/core/net-sysfs.c",
+          "line": 1660,
+          "claim": "queue kobject is added",
+          "sha256": "d1f36a261cc75815609efc2eda8cb976dd8f4d7a1960398b1bbe1772b22106b3"
+        }
+      ]
+    },
+    {
+      "family": "configfs",
+      "candidate_id": "a282e2e02a524ef0982ea31b",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "drivers/usb/gadget/configfs.c",
+          "line": 1909,
+          "claim": "gadgets_ops.drop_item names gadgets_drop",
+          "sha256": "3ca9340687a3651d2a93d932422cd385a446565076b873c46952b68d0f1e9b68"
+        },
+        {
+          "path": "drivers/usb/gadget/configfs.c",
+          "line": 1913,
+          "claim": "gadget group links gadgets_ops",
+          "sha256": "3ca9340687a3651d2a93d932422cd385a446565076b873c46952b68d0f1e9b68"
+        },
+        {
+          "path": "drivers/usb/gadget/configfs.c",
+          "line": 1943,
+          "claim": "gadget subsystem is registered",
+          "sha256": "3ca9340687a3651d2a93d932422cd385a446565076b873c46952b68d0f1e9b68"
+        }
+      ]
+    },
+    {
+      "family": "sysctl",
+      "candidate_id": "f91c57077b724a08ff88331c",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "kernel/sysctl.c",
+          "line": 2027,
+          "claim": "kernel table entry names proc_dointvec",
+          "sha256": "3937bd70066927805b9f9738e6c506f66fee5762e9f1c2b6b7ce861fca1e7eb1"
+        },
+        {
+          "path": "kernel/sysctl.c",
+          "line": 2486,
+          "claim": "macro declares kernel sysctl base",
+          "sha256": "3937bd70066927805b9f9738e6c506f66fee5762e9f1c2b6b7ce861fca1e7eb1"
+        },
+        {
+          "path": "kernel/sysctl.c",
+          "line": 2493,
+          "claim": "kernel sysctl base is registered",
+          "sha256": "3937bd70066927805b9f9738e6c506f66fee5762e9f1c2b6b7ce861fca1e7eb1"
+        },
+        {
+          "path": "fs/proc/proc_sysctl.c",
+          "line": 1679,
+          "claim": "base registration calls register_sysctl_table",
+          "sha256": "8d16e00e8ace20ea9066239de41dc43597367d5d1eb0786ed73c7bdc71b70e80"
+        }
+      ]
+    },
+    {
+      "family": "netlink",
+      "candidate_id": "36eebec393e101bb0cb8e5a7",
+      "source_handler_correct": true,
+      "registration_path_correct": true,
+      "evidence": [
+        {
+          "path": "net/ipv6/ip6_tunnel.c",
+          "line": 2191,
+          "claim": "ip6_link_ops.newlink names ip6_tnl_newlink",
+          "sha256": "139843c4829ee5816585be208da431d237f088f59d8a67b25d1342f72a2eb3ce"
+        },
+        {
+          "path": "net/ipv6/ip6_tunnel.c",
+          "line": 2350,
+          "claim": "ip6_link_ops is registered",
+          "sha256": "139843c4829ee5816585be208da431d237f088f59d8a67b25d1342f72a2eb3ce"
+        }
+      ]
+    }
+  ]
+}

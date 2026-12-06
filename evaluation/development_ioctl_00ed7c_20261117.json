@@ -1,0 +1,59 @@
+[
+  {
+    "id": "DEV-IOCTL-INOTIFY-001", "split": "development", "family": "ioctl", "abi": "arm64_native",
+    "endpoint": "inotify_init1-created anonymous FD", "operation": "unlocked_ioctl", "object": "inotify_fops", "handler": "inotify_ioctl",
+    "analysis_locator": {"path": "fs/notify/inotify/inotify_user.c", "object": "inotify_fops", "operation": "unlocked_ioctl", "handler": "inotify_ioctl"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "CREATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_INOTIFY_USER"],
+    "runtime_conditions": ["inotify_init1 receives valid flags", "anon_inode_getfd succeeds", "a supported ioctl is issued on the FD"],
+    "evidence": [
+      {"path": "fs/Makefile", "line": 28, "claim": "the fs object list includes notify"},
+      {"path": "fs/notify/Makefile", "line": 6, "claim": "the notify object list includes inotify"},
+      {"path": "fs/notify/inotify/Makefile", "line": 2, "claim": "CONFIG_INOTIFY_USER selects inotify_user.o"},
+      {"path": "fs/notify/inotify/inotify_user.c", "line": 314, "claim": "inotify_ioctl is defined"},
+      {"path": "fs/notify/inotify/inotify_user.c", "line": 364, "claim": "inotify_fops.unlocked_ioctl names inotify_ioctl"},
+      {"path": "fs/notify/inotify/inotify_user.c", "line": 713, "claim": "creation passes inotify_fops to anon_inode_getfd"},
+      {"path": "fs/notify/inotify/inotify_user.c", "line": 721, "claim": "inotify_init1 syscall wrapper is defined"}
+    ],
+    "limitations": ["actual FD creation and ioctl dispatch were not observed"]
+  },
+  {
+    "id": "DEV-IOCTL-TUN-001", "split": "development", "family": "ioctl", "abi": "arm64_native",
+    "endpoint": "tun misc device", "operation": "unlocked_ioctl", "object": "tun_fops", "handler": "tun_chr_ioctl",
+    "analysis_locator": {"path": "drivers/net/tun.c", "object": "tun_fops", "operation": "unlocked_ioctl", "handler": "tun_chr_ioctl"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_TUN"],
+    "runtime_conditions": ["tun_init executes", "misc_register succeeds", "a matching device is opened", "a supported ioctl is issued"],
+    "evidence": [
+      {"path": "drivers/net/Makefile", "line": 31, "claim": "CONFIG_TUN selects tun.o"},
+      {"path": "drivers/net/tun.c", "line": 3401, "claim": "tun_chr_ioctl is defined"},
+      {"path": "drivers/net/tun.c", "line": 3528, "claim": "tun_fops.unlocked_ioctl names tun_chr_ioctl"},
+      {"path": "drivers/net/tun.c", "line": 3544, "claim": "tun_miscdev receives tun_fops"},
+      {"path": "drivers/net/tun.c", "line": 3723, "claim": "tun_init calls misc_register"},
+      {"path": "drivers/net/tun.c", "line": 3781, "claim": "tun_init is a module init entry"}
+    ],
+    "limitations": ["source registration does not prove a live /dev/net/tun node or successful ioctl"]
+  },
+  {
+    "id": "DEV-IOCTL-USB-ACCESSORY-001", "split": "development", "family": "ioctl", "abi": "arm64_native",
+    "endpoint": "USB accessory misc device", "operation": "unlocked_ioctl", "object": "acc_fops", "handler": "acc_ioctl",
+    "analysis_locator": {"path": "drivers/usb/gadget/function/f_accessory.c", "object": "acc_fops", "operation": "unlocked_ioctl", "handler": "acc_ioctl"},
+    "source_presence": "PRESENT", "handler_link": "SOURCE_EVIDENCED", "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND", "runtime_status": "NOT_CHECKED",
+    "build_conditions": ["CONFIG_USB_F_ACC"],
+    "runtime_conditions": ["an accessory USB function instance is allocated", "acc_setup and misc_register succeed", "the misc device is opened", "a supported ioctl is issued"],
+    "evidence": [
+      {"path": "drivers/usb/gadget/function/Makefile", "line": 53, "claim": "usb_f_accessory contains f_accessory.o"},
+      {"path": "drivers/usb/gadget/function/Makefile", "line": 54, "claim": "CONFIG_USB_F_ACC selects usb_f_accessory"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 855, "claim": "acc_ioctl is defined"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 934, "claim": "acc_fops.unlocked_ioctl names acc_ioctl"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 954, "claim": "acc_device receives acc_fops"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 1453, "claim": "acc_setup calls misc_register"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 1555, "claim": "function instance allocation calls acc_setup"},
+      {"path": "drivers/usb/gadget/function/f_accessory.c", "line": 1600, "claim": "accessory function instance is declared"}
+    ],
+    "limitations": ["function instance allocation and misc registration were not observed", "ioctl command semantics are out of scope"]
+  }
+]

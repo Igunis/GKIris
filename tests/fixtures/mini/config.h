@@ -1,0 +1,3 @@
+#define CONFIG_DEMO 1
+#define CONFIG_COMPAT 1
+#define CONFIG_REGISTER 1

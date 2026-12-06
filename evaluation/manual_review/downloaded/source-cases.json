@@ -1,0 +1,428 @@
+{
+  "schema": "downloaded-source-cases/1",
+  "selection": "Three source-first core interfaces per base tree; one Oplus vendor interface, chosen for portability rather than random sampling",
+  "cases": [
+    {
+      "id": "gki12-5.10:timerfd",
+      "tag": "gki12-5.10",
+      "analysis": "output/downloaded-eval-20261201/gki12-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki12-5.10",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "4c73e47fca8249ea460030660bd1699808f75dac494d113d6cf0c8e94a7d813e",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read",
+      "registration_api": "anon_inode_getfd",
+      "evidence": [
+        {
+          "line": 373,
+          "text": ".read\t\t= timerfd_read,"
+        },
+        {
+          "line": 435,
+          "text": "ufd = anon_inode_getfd(file_name_buf, &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki12-5.10:userfaultfd",
+      "tag": "gki12-5.10",
+      "analysis": "output/downloaded-eval-20261201/gki12-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki12-5.10",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "844dc3e01d2f167cd0b0b8969a2c2ed378f27b7cdc63a65ad3e965232850a3bf",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_getfd_secure",
+      "evidence": [
+        {
+          "line": 2125,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2178,
+          "text": "fd = anon_inode_getfd_secure(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki12-5.10:softirqs",
+      "tag": "gki12-5.10",
+      "analysis": "output/downloaded-eval-20261201/gki12-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki12-5.10",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "520906d6b4addfba798e1dc8eed47ffb808d629ef5d2ddd4d5a72187d989253a",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 10,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 30,
+          "text": "proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "gki13-5.15:timerfd",
+      "tag": "gki13-5.15",
+      "analysis": "output/downloaded-eval-20261201/gki13-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki13-5.15",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "76f01482bfd397ffd37d1cde1f2f89f6c089355a3cea0b5b414b30505fb421f7",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read",
+      "registration_api": "anon_inode_getfd",
+      "evidence": [
+        {
+          "line": 387,
+          "text": ".read\t\t= timerfd_read,"
+        },
+        {
+          "line": 446,
+          "text": "ufd = anon_inode_getfd(\"[timerfd]\", &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki13-5.15:userfaultfd",
+      "tag": "gki13-5.15",
+      "analysis": "output/downloaded-eval-20261201/gki13-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki13-5.15",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "c3503660b3dd68aab23283926e094ffe3eac80d4aadaa48b1250459cfd45990d",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_getfd_secure",
+      "evidence": [
+        {
+          "line": 2128,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2181,
+          "text": "fd = anon_inode_getfd_secure(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki13-5.15:softirqs",
+      "tag": "gki13-5.15",
+      "analysis": "output/downloaded-eval-20261201/gki13-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki13-5.15",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "520906d6b4addfba798e1dc8eed47ffb808d629ef5d2ddd4d5a72187d989253a",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 10,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 30,
+          "text": "proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "gki16-6.12:timerfd",
+      "tag": "gki16-6.12",
+      "analysis": "output/downloaded-eval-20261201/gki16-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki16-6.12",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "cabe46d6ed12a1641d284d051e861f0c280b3c463da60143320cf7bb289f9f56",
+      "object": "timerfd_fops",
+      "operation": "read_iter",
+      "handler": "timerfd_read_iter",
+      "registration_api": "anon_inode_getfile",
+      "evidence": [
+        {
+          "line": 393,
+          "text": ".read_iter\t= timerfd_read_iter,"
+        },
+        {
+          "line": 463,
+          "text": "file = anon_inode_getfile(file_name_buf, &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki16-6.12:userfaultfd",
+      "tag": "gki16-6.12",
+      "analysis": "output/downloaded-eval-20261201/gki16-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki16-6.12",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "596f17b617ba01c7f671038fcc126ac1692b991f487b4a90bc26be5ac7b2f2d4",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_create_getfile",
+      "evidence": [
+        {
+          "line": 2095,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2144,
+          "text": "file = anon_inode_create_getfile(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "gki16-6.12:softirqs",
+      "tag": "gki16-6.12",
+      "analysis": "output/downloaded-eval-20261201/gki16-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/gki16-6.12",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "b9a7c5104ad42330f05f547f0eeb2053702994d28478620f001df8c45777f6e3",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 11,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 33,
+          "text": "pde = proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "oneplus11:timerfd",
+      "tag": "oneplus11",
+      "analysis": "output/downloaded-eval-20261201/oneplus11-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/oneplus11",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "76f01482bfd397ffd37d1cde1f2f89f6c089355a3cea0b5b414b30505fb421f7",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read",
+      "registration_api": "anon_inode_getfd",
+      "evidence": [
+        {
+          "line": 387,
+          "text": ".read\t\t= timerfd_read,"
+        },
+        {
+          "line": 446,
+          "text": "ufd = anon_inode_getfd(\"[timerfd]\", &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "oneplus11:userfaultfd",
+      "tag": "oneplus11",
+      "analysis": "output/downloaded-eval-20261201/oneplus11-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/oneplus11",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "27c6e5f3880be870757571bf6e7980073b64f90b6677c91d62bf547922c6fc7a",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_getfd_secure",
+      "evidence": [
+        {
+          "line": 2111,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2164,
+          "text": "fd = anon_inode_getfd_secure(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "oneplus11:softirqs",
+      "tag": "oneplus11",
+      "analysis": "output/downloaded-eval-20261201/oneplus11-analysis-final.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/oneplus11",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "d346e5e96606529eaad1f28e2075e03bb74d87b39a55cd72ae0dce4bde3c85c4",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 10,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 30,
+          "text": "proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi14:timerfd",
+      "tag": "xiaomi14",
+      "analysis": "output/downloaded-eval-20261201/xiaomi14-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/xiaomi14",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "76f01482bfd397ffd37d1cde1f2f89f6c089355a3cea0b5b414b30505fb421f7",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read",
+      "registration_api": "anon_inode_getfd",
+      "evidence": [
+        {
+          "line": 387,
+          "text": ".read\t\t= timerfd_read,"
+        },
+        {
+          "line": 446,
+          "text": "ufd = anon_inode_getfd(\"[timerfd]\", &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi14:userfaultfd",
+      "tag": "xiaomi14",
+      "analysis": "output/downloaded-eval-20261201/xiaomi14-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/xiaomi14",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "4f40303cababe5397159aec29fffe7d2fbeeb89a8f6d728dff13101051593748",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_getfd_secure",
+      "evidence": [
+        {
+          "line": 2077,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2121,
+          "text": "fd = anon_inode_getfd_secure(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi14:softirqs",
+      "tag": "xiaomi14",
+      "analysis": "output/downloaded-eval-20261201/xiaomi14-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/xiaomi14",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "d1514c68eca8bab6de3b4679fd654a19dcd97b9b471c533391de93eaca7c7d3a",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 11,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 33,
+          "text": "pde = proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "motorola13:timerfd",
+      "tag": "motorola13",
+      "analysis": "output/downloaded-eval-20261201/motorola13-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/motorola13",
+      "source_path": "fs/timerfd.c",
+      "source_sha256": "4c73e47fca8249ea460030660bd1699808f75dac494d113d6cf0c8e94a7d813e",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read",
+      "registration_api": "anon_inode_getfd",
+      "evidence": [
+        {
+          "line": 373,
+          "text": ".read\t\t= timerfd_read,"
+        },
+        {
+          "line": 435,
+          "text": "ufd = anon_inode_getfd(file_name_buf, &timerfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "motorola13:userfaultfd",
+      "tag": "motorola13",
+      "analysis": "output/downloaded-eval-20261201/motorola13-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/motorola13",
+      "source_path": "fs/userfaultfd.c",
+      "source_sha256": "bd5a34bf133e1f90f39a37d98e1a4e5b39b028a5dc688e9dae9640270c72a7e2",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl",
+      "registration_api": "anon_inode_getfd_secure",
+      "evidence": [
+        {
+          "line": 2050,
+          "text": ".unlocked_ioctl = userfaultfd_ioctl,"
+        },
+        {
+          "line": 2103,
+          "text": "fd = anon_inode_getfd_secure(\"[userfaultfd]\", &userfaultfd_fops, ctx,"
+        }
+      ]
+    },
+    {
+      "id": "motorola13:softirqs",
+      "tag": "motorola13",
+      "analysis": "output/downloaded-eval-20261201/motorola13-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/motorola13",
+      "source_path": "fs/proc/softirqs.c",
+      "source_sha256": "d346e5e96606529eaad1f28e2075e03bb74d87b39a55cd72ae0dce4bde3c85c4",
+      "object": null,
+      "operation": "show",
+      "handler": "show_softirqs",
+      "registration_api": "proc_create_single",
+      "evidence": [
+        {
+          "line": 10,
+          "text": "static int show_softirqs(struct seq_file *p, void *v)"
+        },
+        {
+          "line": 30,
+          "text": "proc_create_single(\"softirqs\", 0, NULL, show_softirqs);"
+        }
+      ]
+    },
+    {
+      "id": "oneplus11-modules:usbc-switch",
+      "tag": "oneplus11-modules",
+      "analysis": "output/downloaded-eval-20261201/oneplus11-modules-analysis.json",
+      "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel_sources/oneplus11-modules",
+      "source_path": "vendor/oplus/kernel/audio/codecs/usbc_switch/usbc_switch.c",
+      "source_sha256": "80766920bb266fa669cc73673a2c8ffcb08feacc82b1e406d3cc41b2ebcea011",
+      "object": "usbc_switch_fops",
+      "operation": "read",
+      "handler": "usbc_switch_read",
+      "registration_api": "cdev_add",
+      "evidence": [
+        {
+          "line": 90,
+          "text": ".read =                 usbc_switch_read,"
+        },
+        {
+          "line": 607,
+          "text": "rc = cdev_add(&adev->cdev, adev->dev_num, MINOR_NUMBER_COUNT);"
+        },
+        {
+          "line": 606,
+          "text": "cdev_init(&adev->cdev, &usbc_switch_fops);"
+        }
+      ]
+    }
+  ]
+}

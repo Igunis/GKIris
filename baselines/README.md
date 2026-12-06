@@ -1,6 +1,17 @@
-# 독립적인 텍스트 검색 기준선
+# Independent Baselines
 
-`lexical.py`는 `gki_surface`를 import하지 않는다. C 파일에서 여러 인터페이스 계열의 `.field = handler` 텍스트를 찾아 근처 구조체 선언을 객체 이름으로 **추측**하는 B0 기준선이다. 타입과 등록 경로는 확인하지 않으므로 비관련 구조체의 같은 필드도 과검출할 수 있다. 이 결과는 인터페이스가 빌드·등록되거나 사용자 공간에서 접근 가능하다는 판정이 아니다.
+English | [한국어](#한국어)
+
+The baseline tools provide simpler comparison methods for GKIris. They intentionally avoid the
+analyzer's type, registration-path, and build-evidence logic.
+
+## B0: Lexical search
+
+`lexical.py` does not import `gki_surface`. It scans C files for `.field = handler` assignments
+from supported interface families and guesses the object name from a nearby structure declaration.
+
+The result can include unrelated structures that use the same field name. A match does not prove
+that the interface is selected by the build, registered, or accessible from user space.
 
 ```sh
 python3 -m unittest baselines.test_lexical -v
@@ -10,13 +21,32 @@ python3 -m baselines.lexical --source /absolute/path/to/common \
   --output output/phase1/lexical-pilot.json
 ```
 
-예상되는 한계: 비활성 `#if`도 읽고, Kbuild·설정·등록 경로를 평가하지 않는다. 매크로로 만들어지는 procfs 항목이나 함수 간 위임은 놓칠 수 있다. `object_guess`는 최근 구조체 선언을 기반으로 한 추측이며 정확한 객체 연결의 근거가 아니다. 따라서 비교 시 **지원 범위와 판단 불가량**을 함께 보고한다. 이 코드는 분석기의 효과를 비교하기 위한 내부 기준선이다.
+Known limitations:
 
-첫 시험에서는 위 C 파일 4개에서 `signalfd_fops.read`와 `random_fops.unlocked_ioctl`의 텍스트 대입을 찾았고, `proc_create_single("version", ...)` 방식의 procfs 사례는 찾지 못했다. 이는 기준선의 동작 확인이지 정확도 평가가 아니다. 또한 앞의 두 건도 객체 생성·등록을 증명한 것은 아니다. 여러 계열을 같은 후보 범위에서 비교하도록 검색 필드를 확장했으므로 이전의 원시 검색 건수는 더 이상 비교 기준으로 쓰지 않는다.
+- Inactive preprocessor branches are still scanned.
+- Kbuild, Kconfig, and registration paths are not evaluated.
+- Procfs entries created by macros can be missed.
+- Delegation across functions is not followed.
+- `object_guess` is a heuristic, not object-linkage evidence.
 
-## B1: 단순 설정 필터
+In the four-file example, B0 finds the textual assignments for `signalfd_fops.read` and
+`random_fops.unlocked_ioctl`, but misses the `proc_create_single("version", ...)` procfs case.
+This demonstrates baseline behavior rather than overall accuracy.
 
-`config_filter.py`는 B0 결과 중 `#ifdef CONFIG_X`, `#ifndef CONFIG_X`, 단일 `defined(CONFIG_X)`, `#if 0/1`이 **명백히 비활성**인 경우만 제외한다. `CONFIG_X=m`일 때 기본 매크로와 `CONFIG_X_MODULE`의 차이는 반영한다. `#if CONFIG_X` 같은 값 표현식, 복합 식이나 `.config`에 없는 기호는 `UNKNOWN`으로 유지한다. Kbuild, 컴파일 문맥, 실제 등록은 여전히 해석하지 않는다. `handler: NULL`은 `NULL_SLOT`으로 표기하며 호출 가능한 핸들러로 세지 않는다.
+## B1: Limited configuration filter
+
+`config_filter.py` filters B0 matches only when a branch is clearly inactive under one of the
+following forms:
+
+- `#ifdef CONFIG_X`
+- `#ifndef CONFIG_X`
+- A single `defined(CONFIG_X)` expression
+- `#if 0` or `#if 1`
+
+The filter distinguishes the normal macro from `CONFIG_X_MODULE` when `CONFIG_X=m`. Value
+expressions such as `#if CONFIG_X`, compound expressions, and symbols missing from `.config`
+remain `UNKNOWN`. Kbuild, compilation context, and registration are still outside the baseline.
+`handler: NULL` is recorded as `NULL_SLOT` and is not counted as a callable handler.
 
 ```sh
 python3 -m unittest baselines.test_lexical baselines.test_config_filter -v
@@ -25,14 +55,14 @@ python3 -m baselines.config_filter --source tests/fixtures/mini \
   --output output/phase1/simple-config-fixture.json
 ```
 
-위 명령은 시험 fixture용이다. 실제 GKI 비교에는 대상 빌드의 **최종** `.config`를 사용한다. B0와 B1의 입력·지원 범위를 동일하게 기록한 다음, 고정된 독립 사례집과 비교한다.
+The command above uses the test fixture. Comparisons against a real GKI build must use the final
+`.config` produced for that build. B0 and B1 must use the same input files and declared scope.
 
-## 수작업 사례에 대한 개발용 비교
+## Development-case projection
 
-`project_cases.py`는 B0/B1의 텍스트 일치를 사례의 정확한 경로·연산·핸들러·
-객체 이름에 맞춰 투영한다. 빌드와 등록 경로는 어느 기준선도 증명하지 못하므로
-항상 `UNKNOWN`으로 남긴다. 먼저 `evaluation/validate_cases.py`로 소스
-스냅샷을 확인한다.
+`project_cases.py` projects B0 and B1 matches onto the exact path, operation, handler, and object
+name recorded in a case file. Build inclusion and registration remain `UNKNOWN` because neither
+baseline can establish them. Validate the source snapshot before comparing predictions.
 
 ```sh
 PYTHONPATH=src .venv/bin/python -m baselines.project_cases \
@@ -47,9 +77,96 @@ PYTHONPATH=src .venv/bin/python -m evaluation.compare \
   --split pilot --output output/phase1/lexical-pilot-comparison.json
 ```
 
-개발용 3건에서는 B0가 필드 대입 방식 2건을 찾고 `proc_create_single` 매크로
-방식 1건을 놓쳤다. 표본이 작고 개발에 사용한 사례라 성능 수치로 발표하지 않는다.
-검색 필드를 계열 전체로 넓힌 B0 v2는 개발용 GKI 10건 가운데 필드 초기화
-방식 6건을 찾았지만, 시스템 콜 테이블 2건과 procfs·sysfs 생성 매크로 2건은
-찾지 못했다. 빌드·등록 판정은 10건 모두 보류다. 이 수치는 의도적으로 선정한 작은 개발 표본의
-기능 확인일 뿐 최종 정확도가 아니다.
+In the three development cases, B0 finds two direct field assignments and misses one procfs macro
+case. In the ten-family development set, B0 v2 finds six field-initializer cases but misses two
+system-call table cases and two procfs or sysfs creation-macro cases. These small, intentionally
+selected sets are functional checks, not estimates of whole-kernel accuracy.
+
+---
+
+<a id="한국어"></a>
+
+# 독립 기준선
+
+[English](#independent-baselines) | 한국어
+
+기준선 도구는 GKIris와 비교할 수 있는 단순한 분석 방법을 제공합니다. 분석기의 타입,
+등록 경로, 빌드 근거 처리는 의도적으로 사용하지 않습니다.
+
+## B0: 문자열 검색
+
+`lexical.py`는 `gki_surface`를 import하지 않습니다. C 파일에서 지원 인터페이스 계열의
+`.field = handler` 대입을 찾고, 가까운 구조체 선언을 기준으로 객체 이름을 추측합니다.
+
+같은 필드 이름을 사용하는 관련 없는 구조체가 결과에 포함될 수 있습니다. 검색 결과가
+있더라도 빌드 선택, 인터페이스 등록, 사용자 공간 접근 가능성이 확인된 것은 아닙니다.
+
+```sh
+python3 -m unittest baselines.test_lexical -v
+python3 -m baselines.lexical --source /absolute/path/to/common \
+  --file fs/signalfd.c --file fs/proc/version.c \
+  --file drivers/char/random.c --file drivers/char/mem.c \
+  --output output/phase1/lexical-pilot.json
+```
+
+다음과 같은 제한이 있습니다.
+
+- 비활성 전처리 분기도 검색합니다.
+- Kbuild, Kconfig, 등록 경로를 평가하지 않습니다.
+- 매크로로 생성된 procfs 항목을 놓칠 수 있습니다.
+- 함수 사이의 위임 관계를 추적하지 않습니다.
+- `object_guess`는 추측값이며 객체 연결 근거가 아닙니다.
+
+위의 파일 네 개에서는 `signalfd_fops.read`와 `random_fops.unlocked_ioctl`의 텍스트
+대입을 찾지만, `proc_create_single("version", ...)` 형식의 procfs 사례는 찾지 못합니다.
+이 결과는 기준선의 동작 예시이며 전체 정확도를 의미하지 않습니다.
+
+## B1: 제한된 설정 필터
+
+`config_filter.py`는 다음 형식에서 분기가 명확하게 비활성인 경우에만 B0 결과를
+제외합니다.
+
+- `#ifdef CONFIG_X`
+- `#ifndef CONFIG_X`
+- 단일 `defined(CONFIG_X)` 표현식
+- `#if 0` 또는 `#if 1`
+
+`CONFIG_X=m`일 때는 기본 매크로와 `CONFIG_X_MODULE`을 구분합니다. `#if CONFIG_X` 같은
+값 표현식, 복합 표현식, `.config`에 없는 기호는 `UNKNOWN`으로 유지합니다. Kbuild,
+컴파일 문맥, 등록 경로는 처리하지 않습니다. `handler: NULL`은 `NULL_SLOT`으로 기록하며
+호출 가능한 처리 함수로 세지 않습니다.
+
+```sh
+python3 -m unittest baselines.test_lexical baselines.test_config_filter -v
+python3 -m baselines.config_filter --source tests/fixtures/mini \
+  --config tests/fixtures/mini/final.config --file interfaces.c \
+  --output output/phase1/simple-config-fixture.json
+```
+
+위 명령은 시험용 fixture를 사용합니다. 실제 GKI 빌드와 비교할 때는 해당 빌드에서 생성한
+최종 `.config`를 사용해야 합니다. B0와 B1에는 같은 입력 파일과 분석 범위를 적용해야
+합니다.
+
+## 개발 사례 투영
+
+`project_cases.py`는 B0와 B1의 검색 결과를 사례 파일에 기록된 경로, 연산, 처리 함수,
+객체 이름에 맞춰 투영합니다. 두 기준선은 빌드 포함과 등록을 확인할 수 없으므로 해당
+상태를 `UNKNOWN`으로 유지합니다. 비교하기 전에 소스 스냅샷을 검사해야 합니다.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m baselines.project_cases \
+  --baseline output/phase1/lexical-pilot.json \
+  --cases evaluation/pilot_cases.json \
+  --source /absolute/path/to/common \
+  --snapshot evaluation/source_snapshot.json \
+  --output output/phase1/lexical-pilot-predictions.json
+PYTHONPATH=src .venv/bin/python -m evaluation.compare \
+  --cases evaluation/pilot_cases.json \
+  --predictions output/phase1/lexical-pilot-predictions.json \
+  --split pilot --output output/phase1/lexical-pilot-comparison.json
+```
+
+개발 사례 세 건에서는 직접 필드 대입 두 건을 찾고 procfs 매크로 사례 한 건을 놓칩니다.
+인터페이스 계열 열 개를 포함한 개발 사례에서는 B0 v2가 필드 초기화 여섯 건을 찾지만,
+시스템 콜 테이블 두 건과 procfs·sysfs 생성 매크로 두 건을 찾지 못합니다. 목적에 맞게
+선정한 작은 사례이므로 전체 커널 정확도를 나타내는 수치로 사용하지 않습니다.

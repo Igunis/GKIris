@@ -172,12 +172,13 @@ The cleanup command permanently deletes only the unchanged targets recorded in t
 
 ## Documentation
 
-- [Source structure and module responsibilities](ARCHITECTURE.md)
 - [Configuration, build, AST, and ELF workflow](docs/phase1-analyzer.md)
 - [Device metadata collection](docs/runtime-collector.md)
 - [Optional device open checks](docs/runtime-probes.md)
 - [Evaluation data and commands](evaluation/README.md)
 - [Lexical and configuration baselines](baselines/README.md)
+- [Release procedure](RELEASING.md)
+- [Changelog](CHANGELOG.md)
 
 ## Scope
 

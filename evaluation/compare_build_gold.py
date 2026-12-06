@@ -8,6 +8,7 @@ import json
 import struct
 from pathlib import Path
 
+from evaluation import CASES_DIR, SNAPSHOTS_DIR
 from evaluation.compare import compare
 from evaluation.validate_cases import validate
 
@@ -63,8 +64,8 @@ def score(gold_path: Path, predictions_path: Path, source_root: Path) -> dict:
     system_map = Path(gold["system_map"]["path"]).read_text(encoding="utf-8").splitlines()
     cases = []
     for row in gold["cases"]:
-        cases_path = gold_path.parent / row["case_file"]
-        snapshot_path = gold_path.parent / row["snapshot_file"]
+        cases_path = CASES_DIR / row["case_file"]
+        snapshot_path = SNAPSHOTS_DIR / row["snapshot_file"]
         if digest(cases_path) != row["case_file_sha256"] or digest(snapshot_path) != row["snapshot_file_sha256"]:
             raise ValueError(f"Frozen case/snapshot differs: {row['id']}")
         validate(source_root, snapshot_path, cases_path)

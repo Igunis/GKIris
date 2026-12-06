@@ -8,7 +8,6 @@ observation tools in more detail.
 
 | Document | Description |
 | --- | --- |
-| [Architecture](../ARCHITECTURE.md) | Directory layout, module responsibilities, analysis flow, and output files |
 | [Analyzer guide](phase1-analyzer.md) | Source indexing, configuration handling, build and ELF evidence, and result states |
 | [Runtime collector](runtime-collector.md) | Metadata collection for `/dev` nodes and the process running the collector |
 | [Runtime probes](runtime-probes.md) | Direct `openat` probes and observation reports |
@@ -29,7 +28,6 @@ observation tools in more detail.
 
 | 문서 | 설명 |
 | --- | --- |
-| [소스 구조](../ARCHITECTURE.md) | 디렉터리 구성, 모듈 역할, 분석 흐름, 결과 파일을 설명합니다. |
 | [분석기 사용법](phase1-analyzer.md) | 소스 색인, 설정 처리, 빌드·ELF 근거, 결과 상태를 설명합니다. |
 | [런타임 수집기](runtime-collector.md) | `/dev` 노드와 수집기를 실행하는 프로세스의 메타데이터를 수집하는 방법을 설명합니다. |
 | [런타임 프로브](runtime-probes.md) | 직접 `openat` 프로브를 실행하고 관측 보고서를 확인하는 방법을 설명합니다. |

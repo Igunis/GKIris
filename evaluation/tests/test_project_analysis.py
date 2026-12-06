@@ -7,13 +7,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from evaluation import CASES_DIR, SNAPSHOTS_DIR
 from evaluation.project_analysis import project, project_one
 
 
 GKI_ROOT = Path(os.environ.get(
-    "GKI_COMMON_ROOT", Path(__file__).resolve().parents[2] / "environ/android-kernel-gki/common"
+    "GKI_COMMON_ROOT", Path(__file__).resolve().parents[3] / "environ/android-kernel-gki/common"
 )).resolve()
-SNAPSHOT_HASHES = json.loads(Path(__file__).with_name("source_snapshot.json").read_text(encoding="utf-8"))["sha256"]
+SNAPSHOT_HASHES = json.loads(
+    (SNAPSHOTS_DIR / "source_snapshot.json").read_text(encoding="utf-8")
+)["sha256"]
 
 
 class ProjectAnalysisTests(unittest.TestCase):
@@ -211,7 +214,7 @@ class RealPilotProjectionTests(unittest.TestCase):
         from gki_surface.config import Config
         from gki_surface.syscalls import syscall_inventory
 
-        cases = json.loads(Path(__file__).with_name("development_cases.json").read_text(encoding="utf-8"))
+        cases = json.loads((CASES_DIR / "development_cases.json").read_text(encoding="utf-8"))
         cases = [case for case in cases if case["family"] == "syscall"]
         inventory = syscall_inventory(GKI_ROOT, Config({"CONFIG_COMPAT": "y", "CONFIG_EVENTFD": "y"},
                                                        complete=False), {})
@@ -230,7 +233,7 @@ class RealPilotProjectionTests(unittest.TestCase):
         selected = ["fs/signalfd.c", "fs/proc/version.c", "drivers/char/random.c",
                     "drivers/char/mem.c"]
         analysis = self.analyze_subset(selected, {"CONFIG_SIGNALFD": "y", "CONFIG_PROC_FS": "y"})
-        cases = json.loads(Path(__file__).with_name("pilot_cases.json").read_text(encoding="utf-8"))
+        cases = json.loads((CASES_DIR / "pilot_cases.json").read_text(encoding="utf-8"))
         predictions = self.projected(analysis, cases)
         self.assertEqual({row["id"] for row in predictions if row["source_presence"] == "PRESENT"},
                          {case["id"] for case in cases})
@@ -246,7 +249,7 @@ class RealPilotProjectionTests(unittest.TestCase):
     def test_proc_and_sysfs_development_locators(self):
         analysis = self.analyze_subset(["fs/proc/cmdline.c", "drivers/base/core.c"],
                                        {"CONFIG_PROC_FS": "y", "CONFIG_SYSFS": "y"})
-        cases = json.loads(Path(__file__).with_name("development_cases.json").read_text(encoding="utf-8"))
+        cases = json.loads((CASES_DIR / "development_cases.json").read_text(encoding="utf-8"))
         cases = [case for case in cases if case["id"] in {
             "DEV-PROCFS-CMDLINE-001", "DEV-SYSFS-UEVENT-001"}]
         predictions = {row["id"]: row for row in self.projected(analysis, cases)}

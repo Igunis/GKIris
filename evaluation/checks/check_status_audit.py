@@ -16,8 +16,8 @@ from pathlib import Path
 import ijson
 
 
-PROJECT = Path(__file__).resolve().parents[1]
-DEFAULT_GOLD = PROJECT / "evaluation/manual_review/config_status_audit.json"
+PROJECT = Path(__file__).resolve().parents[2]
+DEFAULT_GOLD = PROJECT / "evaluation/data/manual_review/config_status_audit.json"
 OPERATIONS = {"read", "write", "mmap", "unlocked_ioctl", "compat_ioctl", "show", "store"}
 
 

@@ -9,9 +9,9 @@ from pathlib import Path
 import ijson
 
 
-PROJECT = Path(__file__).resolve().parents[1]
-DEFAULT_CASES = PROJECT / "evaluation/manual_review/downloaded/source-cases.json"
-DEFAULT_OUTPUT_FIRST = PROJECT / "evaluation/manual_review/downloaded/output-first-review.json"
+PROJECT = Path(__file__).resolve().parents[2]
+DEFAULT_CASES = PROJECT / "evaluation/data/manual_review/downloaded/source-cases.json"
+DEFAULT_OUTPUT_FIRST = PROJECT / "evaluation/data/manual_review/downloaded/output-first-review.json"
 DEFAULT_SOURCES = PROJECT.parent / "kernel_sources"
 DEFAULT_OUTPUT = PROJECT / "output/manual-review/source-case-comparison.json"
 

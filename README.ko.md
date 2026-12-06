@@ -178,12 +178,13 @@ SHA-256이 같으면 보조 파일을 다시 사용할 수 있습니다.
 
 ## 문서
 
-- [소스 구조와 모듈 역할](ARCHITECTURE.md)
 - [설정·빌드·AST·ELF 분석 절차](docs/phase1-analyzer.md)
 - [기기 메타데이터 수집](docs/runtime-collector.md)
 - [선택적 기기 열기 시험](docs/runtime-probes.md)
 - [평가 자료와 실행 명령](evaluation/README.md)
 - [문자열 검색 및 설정 기준선](baselines/README.md)
+- [릴리스 절차](RELEASING.md#한국어)
+- [변경 이력](CHANGELOG.md)
 
 ## 분석 범위
 

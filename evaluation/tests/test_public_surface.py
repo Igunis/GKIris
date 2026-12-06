@@ -1,16 +1,15 @@
 import hashlib
 import json
 import unittest
-from pathlib import Path
 
+from evaluation import GOLD_DIR, PROJECT_ROOT
 from gki_surface.analysis import Analyzer
 from gki_surface.build import import_build
 from gki_surface.source import index_tree
 
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests/fixtures/mini"
-GOLD = json.loads((Path(__file__).with_name("public_surface_gold.json")).read_text())
+FIXTURE = PROJECT_ROOT / "tests/fixtures/mini"
+GOLD = json.loads((GOLD_DIR / "public_surface_gold.json").read_text())
 
 
 class PublicSurfaceEvaluationTests(unittest.TestCase):

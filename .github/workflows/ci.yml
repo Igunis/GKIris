@@ -27,7 +27,7 @@ jobs:
         run: python -m unittest discover -s tests -q
       - name: Evaluation and independent baseline tests
         run: |
-          python -m unittest discover -s evaluation -p 'test_*.py' -q
+          python -m unittest discover -s evaluation/tests -p 'test_*.py' -q
           python -m unittest discover -s baselines -p 'test_*.py' -q
       - name: Cache and incremental storage performance gate
         run: python -m evaluation.performance_gate

@@ -4,13 +4,15 @@ import os
 import unittest
 from pathlib import Path
 
+from evaluation import MANUAL_REVIEW_DIR, PROJECT_ROOT
 from gki_surface.public_surface import commands_for, endpoints_for
 from gki_surface.source import parse_file
 
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path(os.environ.get("GKI16_ROOT", ROOT.parent / "kernel_sources/gki16-6.12"))
-GOLD = json.loads((Path(__file__).parent / "manual_review/gki16_surface_aggregator.json").read_text())
+SOURCE = Path(os.environ.get(
+    "GKI16_ROOT", PROJECT_ROOT.parent / "kernel_sources/gki16-6.12"
+))
+GOLD = json.loads((MANUAL_REVIEW_DIR / "gki16_surface_aggregator.json").read_text())
 
 
 @unittest.skipUnless(SOURCE.is_dir(), "GKI16_ROOT source is not available")

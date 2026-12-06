@@ -8,14 +8,22 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.pytype/
+.pyre/
 .hypothesis/
 .tox/
 .nox/
 .cache/
+.eggs/
+pip-wheel-metadata/
 .coverage
 .coverage.*
 coverage.xml
 htmlcov/
+junit.xml
+test-results/
+*.prof
+*.trace
 
 # Build and analyzer outputs
 /build/

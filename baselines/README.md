@@ -67,12 +67,12 @@ baseline can establish them. Validate the source snapshot before comparing predi
 ```sh
 PYTHONPATH=src .venv/bin/python -m baselines.project_cases \
   --baseline output/phase1/lexical-pilot.json \
-  --cases evaluation/pilot_cases.json \
+  --cases evaluation/data/cases/pilot_cases.json \
   --source /absolute/path/to/common \
-  --snapshot evaluation/source_snapshot.json \
+  --snapshot evaluation/data/snapshots/source_snapshot.json \
   --output output/phase1/lexical-pilot-predictions.json
 PYTHONPATH=src .venv/bin/python -m evaluation.compare \
-  --cases evaluation/pilot_cases.json \
+  --cases evaluation/data/cases/pilot_cases.json \
   --predictions output/phase1/lexical-pilot-predictions.json \
   --split pilot --output output/phase1/lexical-pilot-comparison.json
 ```
@@ -156,12 +156,12 @@ python3 -m baselines.config_filter --source tests/fixtures/mini \
 ```sh
 PYTHONPATH=src .venv/bin/python -m baselines.project_cases \
   --baseline output/phase1/lexical-pilot.json \
-  --cases evaluation/pilot_cases.json \
+  --cases evaluation/data/cases/pilot_cases.json \
   --source /absolute/path/to/common \
-  --snapshot evaluation/source_snapshot.json \
+  --snapshot evaluation/data/snapshots/source_snapshot.json \
   --output output/phase1/lexical-pilot-predictions.json
 PYTHONPATH=src .venv/bin/python -m evaluation.compare \
-  --cases evaluation/pilot_cases.json \
+  --cases evaluation/data/cases/pilot_cases.json \
   --predictions output/phase1/lexical-pilot-predictions.json \
   --split pilot --output output/phase1/lexical-pilot-comparison.json
 ```

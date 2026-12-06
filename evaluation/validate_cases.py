@@ -7,6 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from evaluation import CASES_DIR, SNAPSHOTS_DIR
+
 
 REQUIRED = {
     "id", "split", "family", "abi", "endpoint", "operation", "object",
@@ -93,8 +95,8 @@ def validate(source_root: Path, snapshot_path: Path, cases_path: Path) -> tuple[
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path, help="GKI common source root")
-    parser.add_argument("--snapshot", type=Path, default=Path(__file__).with_name("source_snapshot.json"))
-    parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("pilot_cases.json"))
+    parser.add_argument("--snapshot", type=Path, default=SNAPSHOTS_DIR / "source_snapshot.json")
+    parser.add_argument("--cases", type=Path, default=CASES_DIR / "pilot_cases.json")
     args = parser.parse_args()
     count, evidence_count = validate(args.source, args.snapshot, args.cases)
     print(f"validated {count} cases and {evidence_count} source references")

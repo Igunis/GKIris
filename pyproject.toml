@@ -11,7 +11,9 @@ requires-python = ">=3.10"
 dependencies = ["tree-sitter==0.25.2", "tree-sitter-c==0.24.1", "ijson==3.4.0.post0"]
 
 [project.urls]
-Repository = "https://github.com/Igunis/kernel-source-analyzer"
+Repository = "https://github.com/Igunis/GKIris"
+Issues = "https://github.com/Igunis/GKIris/issues"
+Changelog = "https://github.com/Igunis/GKIris/blob/main/CHANGELOG.md"
 
 [project.scripts]
 gkiris = "gki_surface.cli:main"

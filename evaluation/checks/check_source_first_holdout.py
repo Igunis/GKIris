@@ -16,8 +16,8 @@ from pathlib import Path
 import ijson
 
 
-PROJECT = Path(__file__).resolve().parents[1]
-GOLD = PROJECT / "evaluation/manual_review/source_first_holdout.json"
+PROJECT = Path(__file__).resolve().parents[2]
+GOLD = PROJECT / "evaluation/data/manual_review/source_first_holdout.json"
 
 
 def _first_literal_ioctl(lines: list[str]):

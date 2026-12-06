@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from evaluation import CASES_DIR, SNAPSHOTS_DIR
 from evaluation.compare_build_gold import score
 from evaluation.project_analysis import project
 from evaluation.validate_cases import validate
@@ -21,8 +22,8 @@ def run(gold_path: Path, analysis_path: Path, linkage_path: Path,
     cases, source_hashes = [], {}
     for case_file, snapshot_file in dict.fromkeys(
             (row["case_file"], row["snapshot_file"]) for row in gold["cases"]):
-        cases_path = gold_path.parent / case_file
-        snapshot_path = gold_path.parent / snapshot_file
+        cases_path = CASES_DIR / case_file
+        snapshot_path = SNAPSHOTS_DIR / snapshot_file
         validate(source_root, snapshot_path, cases_path)
         selected = [case for case in json.loads(cases_path.read_text(encoding="utf-8"))
                     if case["id"] in ids]

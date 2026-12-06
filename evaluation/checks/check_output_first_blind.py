@@ -11,9 +11,9 @@ from pathlib import Path
 import ijson
 
 
-PROJECT = Path(__file__).resolve().parents[1]
-SHEET = PROJECT / "evaluation/manual_review/output_first_blind_sheet.json"
-REVIEW = PROJECT / "evaluation/manual_review/output_first_source_review.json"
+PROJECT = Path(__file__).resolve().parents[2]
+SHEET = PROJECT / "evaluation/data/manual_review/output_first_blind_sheet.json"
+REVIEW = PROJECT / "evaluation/data/manual_review/output_first_source_review.json"
 
 
 def check(sheet_path: Path, review_path: Path, analyses: dict[str, Path]) -> dict:

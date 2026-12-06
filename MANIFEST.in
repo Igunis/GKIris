@@ -1,7 +1,11 @@
 include README.md
+include README.ko.md
+include CHANGELOG.md
+include RELEASING.md
 recursive-include examples *.json
+recursive-include assets *.svg
 recursive-include tests *.py *.c *.h *.config Makefile
 recursive-include baselines *.py *.md
 recursive-include evaluation *.py *.json *.md *.c *.config
-recursive-include scripts *.py
-recursive-include docs *.md *.json *.txt *.sh *.py *.xml *.example
+recursive-include scripts *.py *.sh
+recursive-include docs *.md

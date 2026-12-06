@@ -1,7 +1,0 @@
-include README.md
-recursive-include examples *.json
-recursive-include tests *.py *.c *.h *.config Makefile
-recursive-include baselines *.py *.md
-recursive-include evaluation *.py *.json *.md *.c *.config
-recursive-include scripts *.py
-recursive-include docs *.md *.json *.txt *.sh *.py *.xml *.example

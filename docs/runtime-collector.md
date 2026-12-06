@@ -1,8 +1,8 @@
-# AVD·기기 메타데이터 수집
+# 기기 메타데이터 수집
 
 `collect`는 지정한 ADB serial에서 `/dev` 메타데이터와 수집기 프로세스의 자격을 읽어 저장한다. 정적 후보 목록을 입력으로 요구하지 않는다. 현재 구현은 기기에서 probe를 실행하거나 System·Radio의 접근 가능성을 판정하지 않는다.
 
-사용자는 Android Studio의 Pixel 7 계열 AVD를 향후 검증 후보로 제시했다. AVD의 하드웨어 프로필과 시스템 이미지는 별도 구성 요소이므로 이름만으로 실제 Pixel 7 벤더 커널이나 현재 ARM64 GKI 빌드와 대응시키지 않는다. `kernel_machine`, `kernel_release`, Android build fingerprint와 ABI 속성을 함께 확인한다. [Android AVD 구성 설명](https://developer.android.com/studio/run/managing-avds)
+AVD 이름만으로 실제 벤더 커널이나 분석 대상 ARM64 GKI 빌드와 대응시키지 않는다. 하드웨어 프로필과 시스템 이미지는 별도 구성 요소다. `kernel_machine`, `kernel_release`, Android build fingerprint와 ABI 속성을 함께 확인한다. [Android AVD 구성 설명](https://developer.android.com/studio/run/managing-avds)
 
 ## 실행
 
@@ -10,8 +10,7 @@ AVD를 시작하고 ADB 연결을 준비한 뒤 실제 serial을 지정한다. �
 
 ```sh
 adb devices -l
-PYTHONPATH=src .venv-local/bin/python -m gki_surface.cli collect \
-  --adb /home/igunis/Desktop/tools/platform-tools/adb \
+.venv/bin/gkiris collect --adb /path/to/adb \
   --serial emulator-5554 --output-dir output/device-avd-001
 ```
 
@@ -33,10 +32,9 @@ PYTHONPATH=src .venv-local/bin/python -m gki_surface.cli collect \
 
 범위 내 수집 완료는 `COLLECTED_WITHIN_SCOPE`, 실패·제한·누락은 `PARTIAL`이다. CLI는 각각 0과 2를 반환한다. 부분 결과도 원시 기록과 함께 저장한다. 후속 [probe 실행 도구](runtime-probes.md)는 별도 명령이며, 실제 기기 실행과 System·Radio 문맥 확보, 정적 빌드 대응 판정, DAC·SELinux 예측은 여전히 미완료다.
 
-## 현재 검증 범위
+## 검증 범위
 
-2026-11-06에 모의 ADB·로컬 프로세스 시험 17개를 통과했다. 명령 실패, 없는 실행 파일, 타임아웃, 출력 제한, 자식 프로세스 정리, 명령 인자 quoting, 실제 shell PID 수집, 잘못된 원문, 수집 상한, 재부팅·자격·enforcement 변경을 포함한다. 기존 시험을 포함한 `tests` 361개, `baselines` 9개, `evaluation` 21개, 총 391개가 통과했다. 실패·오류·건너뜀은 0개이며 `output/runtime-20261106/`에 로그를 보관한다.
-
-없는 ADB 실행 파일을 지정한 CLI 실행은 의도대로 종료 코드 2와 `PARTIAL` 스냅샷을 남겼다. 이는 실제 기기 시험이 아니다. 현재 세션에서 AVD를 생성·시작하거나 실제 ADB에 접속하지 않았다.
-
-패키지는 `output/runtime-20261106/dist/gki_surface-0.1.0-py3-none-any.whl`이며 SHA-256은 `5f505c8ea77394eb8801622f4b4dc183525f5e126ae9b5501f68352e853ea5ba`다. 별도 경로 설치 후 `collect --help`, 없는 실행 파일의 부분 실패 처리, 패키지·작업 트리의 Python 소스 일치를 검증했다.
+자동 시험은 명령 실패, 없는 ADB 실행 파일, 타임아웃, 출력 제한, 자식 프로세스 정리,
+shell PID 수집, 잘못된 원문, 수집 상한, 재부팅·자격·enforcement 변경을 다룬다. 실제
+기기에서 생성한 snapshot은 저장소에 포함하지 않는다. 실제 기기 결과로 해석하려면 대상
+serial, 부팅 ID, 빌드 식별자와 원시 명령 기록을 함께 보관해야 한다.

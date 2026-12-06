@@ -137,6 +137,26 @@ class SyscallInventoryTests(unittest.TestCase):
                 header.write_bytes(('#define __ARCH_WANT_NEW_STA\\\nT /* real definition */\n').replace('\n', newline).encode())
                 self.assertEqual(self.inventory()[0]['state'], 'IMPLEMENTATION_UNVERIFIED')
 
+    def test_generated_compat_table_uses_compat_entry_and_source_line(self):
+        self.native.write_text('__SYSCALL(63, sys_read)\n')
+        self.compat.write_text('/* generated table */\n# include <asm/unistd_32.h>\n')
+        table = self.root / 'arch/arm64/tools/syscall_32.tbl'
+        table.parent.mkdir(parents=True)
+        table.write_text('# nr abi name native compat\n'
+                         '3 common read sys_read\n'
+                         '5 common open sys_open compat_sys_open\n'
+                         '7 common unused\n'
+                         '8 common close sys_close - # no compat override\n')
+        rows = [r for r in self.inventory() if r['abi'] == 'compat']
+        self.assertEqual([(r['number'], r['handler_expression'], r['source']['line'], r['state']) for r in rows],
+                         [(3, 'sys_read', 2, 'IMPLEMENTATION_UNVERIFIED'),
+                          (5, 'compat_sys_open', 3, 'IMPLEMENTATION_UNVERIFIED'),
+                          (7, 'sys_ni_syscall', 4, 'UNIMPLEMENTED_ENTRY'),
+                          (8, 'sys_close', 5, 'IMPLEMENTATION_UNVERIFIED')])
+        self.assertTrue(all(r['source']['path'] == 'arch/arm64/tools/syscall_32.tbl' for r in rows))
+        self.assertEqual([r['state'] for r in self.inventory('n') if r['abi'] == 'compat'],
+                         ['EXCLUDED_BY_CONFIG'] * 4)
+
 
 if __name__ == '__main__':
     unittest.main()

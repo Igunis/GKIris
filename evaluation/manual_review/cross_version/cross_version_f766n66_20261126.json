@@ -1,0 +1,420 @@
+[
+  {
+    "id": "F766N66-HOLD-ANONFD-TIMERFD-READ-001",
+    "split": "development",
+    "family": "anonymous_fd",
+    "abi": "arm64_native",
+    "endpoint": "timerfd_create-created anonymous FD",
+    "operation": "read",
+    "object": "timerfd_fops",
+    "handler": "timerfd_read",
+    "analysis_locator": {
+      "path": "fs/timerfd.c",
+      "object": "timerfd_fops",
+      "operation": "read",
+      "handler": "timerfd_read"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "CREATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "fs/timerfd.c",
+        "line": 387,
+        "claim": "timerfd_fops.read names timerfd_read"
+      },
+      {
+        "path": "fs/timerfd.c",
+        "line": 446,
+        "claim": "timerfd creation passes timerfd_fops to anon_inode_getfd"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-BLOCK-VFS-READ-001",
+    "split": "development",
+    "family": "block",
+    "abi": "arm64_native",
+    "endpoint": "special block inode file operations",
+    "operation": "read_iter",
+    "object": "def_blk_fops",
+    "handler": "blkdev_read_iter",
+    "analysis_locator": {
+      "path": "block/fops.c",
+      "object": "def_blk_fops",
+      "operation": "read_iter",
+      "handler": "blkdev_read_iter"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "CREATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "block/fops.c",
+        "line": 833,
+        "claim": "def_blk_fops.read_iter names blkdev_read_iter"
+      },
+      {
+        "path": "fs/inode.c",
+        "line": 2402,
+        "claim": "block inode receives def_blk_fops"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-SOCKET-INET-BIND-001",
+    "split": "development",
+    "family": "socket",
+    "abi": "arm64_native",
+    "endpoint": "PF_INET / SOCK_STREAM / IPPROTO_TCP socket",
+    "operation": "bind",
+    "object": "inet_stream_ops",
+    "handler": "inet_bind",
+    "analysis_locator": {
+      "path": "net/ipv4/af_inet.c",
+      "object": "inet_stream_ops",
+      "operation": "bind",
+      "handler": "inet_bind"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "net/ipv4/af_inet.c",
+        "line": 1062,
+        "claim": "inet_stream_ops.bind names inet_bind"
+      },
+      {
+        "path": "net/ipv4/af_inet.c",
+        "line": 1164,
+        "claim": "stream protocol switch points to inet_stream_ops"
+      },
+      {
+        "path": "net/ipv4/af_inet.c",
+        "line": 1993,
+        "claim": "PF_INET family is registered"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-IOCTL-USERFAULTFD-001",
+    "split": "development",
+    "family": "ioctl",
+    "abi": "arm64_native",
+    "endpoint": "userfaultfd syscall-created anonymous FD",
+    "operation": "unlocked_ioctl",
+    "object": "userfaultfd_fops",
+    "handler": "userfaultfd_ioctl",
+    "analysis_locator": {
+      "path": "fs/userfaultfd.c",
+      "object": "userfaultfd_fops",
+      "operation": "unlocked_ioctl",
+      "handler": "userfaultfd_ioctl"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "CREATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "fs/userfaultfd.c",
+        "line": 2203,
+        "claim": "userfaultfd_fops.unlocked_ioctl names userfaultfd_ioctl"
+      },
+      {
+        "path": "fs/userfaultfd.c",
+        "line": 2248,
+        "claim": "creation passes userfaultfd_fops to anon_inode_getfd_secure"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-PROC-SOFTIRQS-001",
+    "split": "development",
+    "family": "procfs",
+    "abi": "abi_neutral",
+    "endpoint": "procfs entry named softirqs",
+    "operation": "show",
+    "object": "proc_create_single(softirqs) modeled seq operations",
+    "handler": "show_softirqs",
+    "analysis_locator": {
+      "path": "fs/proc/softirqs.c",
+      "operation": "show",
+      "handler": "show_softirqs"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "fs/proc/softirqs.c",
+        "line": 11,
+        "claim": "show_softirqs is defined"
+      },
+      {
+        "path": "fs/proc/softirqs.c",
+        "line": 33,
+        "claim": "proc_create_single publishes softirqs with show_softirqs"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-SYSFS-DEVICE-ONLINE-STORE-001",
+    "split": "development",
+    "family": "sysfs",
+    "abi": "abi_neutral",
+    "endpoint": "device online sysfs attribute",
+    "operation": "store",
+    "object": "dev_attr_online",
+    "handler": "online_store",
+    "analysis_locator": {
+      "path": "drivers/base/core.c",
+      "object": "dev_attr_online",
+      "operation": "store",
+      "handler": "online_store"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "drivers/base/core.c",
+        "line": 2719,
+        "claim": "online_store is defined"
+      },
+      {
+        "path": "drivers/base/core.c",
+        "line": 2737,
+        "claim": "DEVICE_ATTR_RW binds the online attribute"
+      },
+      {
+        "path": "drivers/base/core.c",
+        "line": 2885,
+        "claim": "device_create_file publishes the online attribute"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-SYSCTL-OOPS-BACKTRACE-001",
+    "split": "development",
+    "family": "sysctl",
+    "abi": "abi_neutral",
+    "endpoint": "kernel/oops_all_cpu_backtrace sysctl entry",
+    "operation": "proc_handler",
+    "object": "kern_panic_table[0]",
+    "handler": "proc_dointvec_minmax",
+    "analysis_locator": {
+      "path": "kernel/panic.c",
+      "operation": "proc_handler",
+      "handler": "proc_dointvec_minmax",
+      "object": "kern_panic_table[0]"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "kernel/panic.c",
+        "line": 92,
+        "claim": "oops_all_cpu_backtrace sysctl names proc_dointvec_minmax"
+      },
+      {
+        "path": "kernel/panic.c",
+        "line": 109,
+        "claim": "kernel sysctl table is registered"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD-NETLINK-NLCTRL-DUMP-001",
+    "split": "development",
+    "family": "netlink",
+    "abi": "abi_neutral",
+    "endpoint": "generic Netlink nlctrl GETFAMILY dump operation",
+    "operation": "dumpit",
+    "object": "genl_ctrl_ops GETFAMILY entry",
+    "handler": "ctrl_dumpfamily",
+    "analysis_locator": {
+      "path": "net/netlink/genetlink.c",
+      "operation": "dumpit",
+      "handler": "ctrl_dumpfamily"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "net/netlink/genetlink.c",
+        "line": 1639,
+        "claim": "control family dumpit names ctrl_dumpfamily"
+      },
+      {
+        "path": "net/netlink/genetlink.c",
+        "line": 1739,
+        "claim": "control family is registered"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD2-BLOCK-DM-BIO-POLL-001",
+    "split": "development",
+    "family": "block_device",
+    "abi": "abi_neutral",
+    "endpoint": "device mapper bio-based gendisk",
+    "operation": "poll_bio",
+    "object": "dm_blk_dops",
+    "handler": "dm_poll_bio",
+    "analysis_locator": {
+      "path": "drivers/md/dm.c",
+      "object": "dm_blk_dops",
+      "operation": "poll_bio",
+      "handler": "dm_poll_bio"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "drivers/md/dm.c",
+        "line": 3510,
+        "claim": "dm_blk_dops.poll_bio names dm_poll_bio"
+      },
+      {
+        "path": "drivers/md/dm.c",
+        "line": 2146,
+        "claim": "bio based disk receives dm_blk_dops"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  },
+  {
+    "id": "F766N66-HOLD2-BLOCK-DM-RQ-IOCTL-001",
+    "split": "development",
+    "family": "block_device",
+    "abi": "abi_neutral",
+    "endpoint": "device mapper request-based gendisk",
+    "operation": "ioctl",
+    "object": "dm_rq_blk_dops",
+    "handler": "dm_blk_ioctl",
+    "analysis_locator": {
+      "path": "drivers/md/dm.c",
+      "object": "dm_rq_blk_dops",
+      "operation": "ioctl",
+      "handler": "dm_blk_ioctl"
+    },
+    "source_presence": "PRESENT",
+    "handler_link": "SOURCE_EVIDENCED",
+    "build_status": "PENDING_VERIFIED_BUILD",
+    "source_path_status": "REGISTRATION_PATH_FOUND",
+    "runtime_status": "NOT_CHECKED",
+    "build_conditions": [],
+    "runtime_conditions": [
+      "source registration or creation path executes",
+      "operation is invoked"
+    ],
+    "evidence": [
+      {
+        "path": "drivers/md/dm.c",
+        "line": 3523,
+        "claim": "dm_rq_blk_dops.ioctl names dm_blk_ioctl"
+      },
+      {
+        "path": "drivers/md/dm.c",
+        "line": 2380,
+        "claim": "request based disk receives dm_rq_blk_dops"
+      }
+    ],
+    "limitations": [
+      "source review does not prove built artifact linkage or runtime access"
+    ]
+  }
+]

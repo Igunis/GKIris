@@ -1,0 +1,28 @@
+{
+  "basis": "Manually read synthetic registration calls and ioctl switch cases before comparison.",
+  "source_files": {
+    "interfaces.c": "f43dd76aa728adba5681e891364c8be558db7d9d60574f741a6f4a243b548155",
+    "interfaces.h": "215be4d0a3ffee44ea8db08a7909de25bcd8bfa496d1b7d98098aa8e2e076b24"
+  },
+  "exact_paths": [
+    "/dev/demo",
+    "/proc/demo",
+    "/sys/kernel/debug/demo"
+  ],
+  "ioctl_commands": {
+    "DEMO_GET": {
+      "macro": "_IOR",
+      "direction": "READ",
+      "type": "'D'",
+      "number": "1",
+      "data_type": "struct demo_arg"
+    },
+    "DEMO_SET": {
+      "macro": "_IOW",
+      "direction": "WRITE",
+      "type": "'D'",
+      "number": "2",
+      "data_type": "struct demo_arg"
+    }
+  }
+}

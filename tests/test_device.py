@@ -232,7 +232,7 @@ class AdbTransportTests(unittest.TestCase):
         while status.exists():
             try:
                 state = status.read_text().split(') ', 1)[1].split()[0]
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 break
             if state in ('Z', 'X'):
                 break

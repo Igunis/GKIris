@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .model import SCHEMA, digest, identity, write_json
+from .model import SCHEMA, digest, identity, upgrade_document, write_json
 
 ENCODER = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -28,9 +28,9 @@ def read_ast_build(path: Path, *, output=None, timeout=180, evidence=None):
     try:
         raw = path.read_bytes()
         reference["sha256"] = hashlib.sha256(raw).hexdigest()
-        build = json.loads(raw)
-        if not isinstance(build, dict) or build.get("schema") != SCHEMA or build.get("kind") != "build":
-            raise ValueError("Expected a gki-surface/1 build input")
+        build = upgrade_document(json.loads(raw), source=path)
+        if build.get("kind") != "build":
+            raise ValueError(f"Expected a {SCHEMA} build input")
     except (ValueError, OSError) as error:
         if output is not None:
             output.mkdir(parents=True, exist_ok=True)

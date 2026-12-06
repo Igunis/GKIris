@@ -18,7 +18,7 @@ import ijson
 
 from .btf_layout import BtfLayouts
 from .kbuild import Kbuild
-from .model import SCHEMA, digest, identity, read_json
+from .model import SCHEMA, digest, identity, read_json, supports_schema
 from .module_elf import ModuleElf
 
 
@@ -102,8 +102,47 @@ def _module_name(command: dict) -> str | None:
     return names[0] if len(names) == 1 and re.fullmatch(r"[A-Za-z0-9_]+", names[0]) else None
 
 
+def _direct_artifact_unchanged(artifact_id: str, artifacts: dict) -> bool:
+    row = artifacts.get(artifact_id, {})
+    path = Path(row.get("path", ""))
+    return (row.get("kind") == "file" and row.get("status") == "HASHED"
+            and path.is_file() and digest(path) == row.get("sha256"))
+
+
+def _object_list_membership(command: dict, module: dict, object_orders: list[dict],
+                            module_lists: list[dict], artifacts: dict) -> dict | None:
+    if module.get("package") is not None or not isinstance(command.get("output"), str):
+        return None
+    scope, path = module.get("artifact_scope"), module["path"]
+    matching_lists = [row for row in module_lists if row["artifact_scope"] == scope
+                      and row.get("package") is None and row["module_path"] == path
+                      and _direct_artifact_unchanged(row["artifact_id"], artifacts)]
+    stem = posixpath.basename(path)[:-3]
+    matching_orders = [row for row in object_orders if row["artifact_scope"] == scope
+                       and row.get("package") is None and posixpath.basename(row["path"]) == stem + ".o"
+                       and _direct_artifact_unchanged(row["artifact_id"], artifacts)]
+    if len(matching_lists) != 1 or len(matching_orders) != 1:
+        return None
+    cwd = command["directory"]
+    output = posixpath.normpath(posixpath.join(cwd, command["output"]))
+    members = [posixpath.normpath(posixpath.join(cwd, member))
+               for member in matching_lists[0]["members"]]
+    order = posixpath.normpath(posixpath.join(cwd, matching_orders[0]["path"]))
+    if output not in members or posixpath.dirname(output) != posixpath.dirname(order):
+        return None
+    return {"state": "MODULE_MEMBER_COMPILE_CONTEXT", "module_id": module["id"],
+            "module_path": path, "module_binary_artifacts": module["binary_artifacts"],
+            "object_list_evidence": {"artifact_id": matching_lists[0]["artifact_id"],
+                                     "member": command["output"]},
+            "object_order_evidence": {"artifact_id": matching_orders[0]["artifact_id"],
+                                      "module_object": matching_orders[0]["path"]},
+            "source_sha256": command["source_sha256"],
+            "final_symbol_linkage": "UNKNOWN", "deployment_state": "UNKNOWN"}
+
+
 def _module_membership(command: dict, modules: dict, kbuild: Kbuild,
-                       root: Path, values: dict, artifacts: dict) -> dict:
+                       root: Path, values: dict, artifacts: dict,
+                       object_orders: list[dict] = (), module_lists: list[dict] = ()) -> dict:
     name = _module_name(command)
     if name is None:
         return {"state": "UNKNOWN", "reason": "MODULE_NAME_NOT_UNIQUE_IN_COMPILATION_COMMAND"}
@@ -125,10 +164,14 @@ def _module_membership(command: dict, modules: dict, kbuild: Kbuild,
     members = [rule for rule in rules if rule.get("owner") == stem and rule.get("guard") == "1"
                and _selector(rule["selector"], values, module_object=False)
                and source_object in _targets(rule, directory)]
+    source = root / command["file"]
     if not owners or source_object != module_object and not members:
+        if source.is_file() and digest(source) == command["source_sha256"]:
+            recovered = _object_list_membership(command, module, object_orders, module_lists, artifacts)
+            if recovered is not None:
+                return recovered
         return {"state": "UNKNOWN", "reason": "KBUILD_MODULE_MEMBERSHIP_NOT_PROVEN",
                 "module_path_candidate": relative}
-    source = root / command["file"]
     if not source.is_file() or digest(source) != command["source_sha256"]:
         return {"state": "UNKNOWN", "reason": "COMPILE_SOURCE_HASH_MISMATCH"}
     return {"state": "MODULE_MEMBER_COMPILE_CONTEXT", "module_id": module["id"],
@@ -147,7 +190,7 @@ def _analysis_metadata(path: Path) -> dict:
                 result[prefix] = value
                 if result.keys() >= wanted:
                     break
-    if result.get("schema") != SCHEMA or result.get("kind") != "analysis" or result.keys() < wanted:
+    if not supports_schema(result.get("schema")) or result.get("kind") != "analysis" or result.keys() < wanted:
         raise ValueError("Analysis metadata is incomplete or invalid")
     return result
 
@@ -240,6 +283,8 @@ def link_inventory(build_path: Path, inventory_path: Path, analysis_path: Path,
     build_path, inventory_path, analysis_path = (path.resolve() for path in
                                                 (build_path, inventory_path, analysis_path))
     build = read_json(build_path, "build")
+    if len(build.get("source_roots", {})) > 1:
+        raise ValueError("Inventory linkage requires a single component build")
     inventory = read_json(inventory_path, "inventory")
     metadata = _analysis_metadata(analysis_path)
     if not inventory.get("summary", {}).get("valid"):
@@ -258,8 +303,16 @@ def link_inventory(build_path: Path, inventory_path: Path, analysis_path: Path,
     attestation = _build_attestation(build, build_evidence_path) if build_evidence_path else None
     modules = defaultdict(list)
     modules_by_id = {}
+    object_orders = inventory.get("object_order_entries", [])
+    module_lists = inventory.get("module_object_lists", [])
     for row in inventory["components"]:
-        if row["kind"] != "module" or not {"MODULE_ORDER_MANIFEST", "BINARY_PROVIDED"} <= set(row["build_states"]):
+        if row["kind"] != "module" or "BINARY_PROVIDED" not in row["build_states"]:
+            continue
+        has_ko_order = "MODULE_ORDER_MANIFEST" in row["build_states"]
+        has_object_list = any(item["artifact_scope"] == row.get("artifact_scope")
+                              and item.get("package") == row.get("package")
+                              and item["module_path"] == row["path"] for item in module_lists)
+        if not has_ko_order and not has_object_list:
             continue
         stem = posixpath.basename(row["path"])[:-3]
         modules[re.sub(r"[^A-Za-z0-9_]", "_", stem)].append(row)
@@ -270,7 +323,8 @@ def link_inventory(build_path: Path, inventory_path: Path, analysis_path: Path,
     translation_units = []
     by_command = {}
     for command in build["commands"]:
-        membership = (_module_membership(command, modules, kbuild, root, values, artifacts)
+        membership = (_module_membership(command, modules, kbuild, root, values, artifacts,
+                                         object_orders, module_lists)
                       if command["module"] else {"state": "BUILTIN_COMPILE_CONTEXT",
                                                   "final_symbol_linkage": "UNKNOWN"})
         row = {"id": identity("translation-unit-link", command["id"]),

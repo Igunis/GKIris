@@ -1,5 +1,6 @@
 """C physical rows are LF/CRLF, not Python's Unicode line boundaries."""
 import os
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -118,6 +119,17 @@ class PhysicalLines(unittest.TestCase):
             self.assertIn('CR',result['files'][0]['error'])
             self.assertEqual(result['objects'],[])
             self.assertEqual(result['includes'],[])
+
+    def test_stray_cr_after_lf_keeps_line_and_source_hash(self):
+        data=b'/* first row */\n\r\tDEVICE_ATTR_RO(real);\n'
+        rows=parse_file('d.c',data)['objects']
+        self.assertEqual([(row['name'],row['line']) for row in rows],[('dev_attr_real',2)])
+        self.assertEqual(len(preprocessor_guards(data.decode())),2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'d.c').write_bytes(data)
+            result=index_tree(root)
+            self.assertEqual(result['files'][0]['status'],'PARSED')
+            self.assertEqual(result['files'][0]['sha256'],hashlib.sha256(data).hexdigest())
 
     @unittest.skipUnless(os.environ.get('GKI_COMMON_ROOT'),'requires pinned common')
     def test_actual_st_attribute(self):

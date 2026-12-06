@@ -1,6 +1,8 @@
-# 기기 probe 실행 초안
+# 기기 직접 열기 시험 절차
 
-`probe-build`는 패키지의 제한된 C 실행기를 지정한 컴파일러로 빌드한다. `probe-run`은 `collect` 결과와 [probe catalog 예시](../examples/probes-shell-smoke.json)를 읽고 실제 ADB shell 자식 프로세스에서 명시한 `openat` 또는 `getpid` 한 건씩 실행한다. 이 문서는 도구 사용법이다. 현재 작업 환경에서는 ADB 서버 소켓 생성이 권한 제한으로 실패하고 사용 가능한 AVD도 확인되지 않아 **실제 기기 실행은 아직 검증하지 않았다.**
+`probe-build`는 패키지의 제한된 C 실행기를 지정한 컴파일러로 빌드한다. `probe-run`은
+`collect` 결과와 [probe catalog 예시](../examples/probes-shell-smoke.json)를 읽고 실제 ADB
+shell 자식 프로세스에서 명시한 `openat` 또는 `getpid` 한 건씩 실행한다.
 
 ## 실행 절차
 
@@ -8,6 +10,7 @@
 2. 기기의 ABI에 맞는 Android NDK 컴파일러로 C 실행기를 빌드한다. 아래 컴파일러 경로는 예시이며 실제 NDK 경로로 바꾼다. 배포 명령은 ELF ABI와 동적 로더 경로를 확인해 일반 호스트 `cc`의 glibc 실행 파일을 거부한다.
 3. probe 실행 전에 `probe-predict`로 예측을 별도 파일에 고정한다. 예시 catalog의 각 사전 조건을 확인한 뒤 해당 ID를 명시해 실행한다. 빌드 대응이 아직 증명되지 않았다면 `--allow-unverified-build`가 필요하며 결과의 `build_match`는 계속 `UNKNOWN`이다.
 4. `probe-report`로 catalog·snapshot·예측·관측의 해시 일치를 확인하고 JSON·CSV·정적 HTML을 만든다. 정적 분석 결과의 ID와 연결할 때는 명세에 `target_id`를 넣고 `--analysis`를 지정한다. 동일 빌드의 정적 바이너리 근거가 있다면 `--build`, `--vmlinux`와 `--linkage` 또는 `--syscall-link`를 함께 지정한다. ID 없이 자동으로 임의의 소스 후보를 연결하지 않는다.
+5. `analysis-enrich`는 보고서에 기록된 입력 파일을 다시 읽어 보고서를 재생성한다. 재생성한 내용이 저장된 `report.json`과 다르면 관측을 정적 후보에 귀속하지 않고 오류로 종료한다.
 
 ```sh
 export NDK_TARGET_CLANG=/actual/path/to/android-target-clang
@@ -57,8 +60,9 @@ PYTHONPATH=src python -m gki_surface.cli probe-report \
 
 실행기는 텍스트상 `/dev` 하위 경로와 snapshot에서 확인된 문자·블록 장치만 대상으로 한다. 경로의 각 중간 요소를 `O_PATH|O_DIRECTORY|O_NOFOLLOW`로 열고 마지막 요소에도 `O_NOFOLLOW`를 적용해 symlink 경유를 거부한다. 최종 열기에는 `O_CLOEXEC`·`O_NOCTTY`와 선택적 `O_NONBLOCK`을 사용한다. `read`, `write`, `read_write`는 **열기 flag**이고 파일에 데이터를 읽거나 쓰지 않는다. 임의 ioctl·syscall 번호·인자는 실행하지 않는다. 현재 GKI의 `null_fops`, `zero_fops`, `urandom_fops`에는 직접 `.open` 콜백이 없으므로 이 예시의 `openat`만으로 해당 fops의 `read` 콜백이 실행됐다고 연결하지 않는다. 예시의 `/dev/null`, `/dev/zero`, `/dev/urandom`과 `getpid`는 배선 점검용이며 특정 AVD·빌드의 3개 인터페이스와 1개 syscall 통합 시연 완료 증거가 아니다.
 
-## 확인한 범위와 다음 단계
+## 검증 범위
 
-2026-11-13 호스트 C 컴파일러로 실행기를 빌드하고 로컬 `/dev/null`, 누락 경로, `getpid`, 경로 이탈 거부를 확인했다. 2026-11-15에는 작업 공간의 `environ/android-kernel-gki/prebuilts/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`으로 arm64-v8a 실행기를 교차 빌드했다. 산출물 SHA-256은 `ba5617d109705aba3b99ab120d4a33397ad8311c6834b2478abe9705a83e8bf6`이며 `file`과 `readelf`에서 AArch64 ELF64 PIE, `/system/bin/linker64`를 확인했다. 이 바이너리는 `output/release-prep-20261113/android-arm64/gki-probe`에만 있고 Git에는 포함되지 않는다. 모의 ADB 통합 시험은 성공·실패·타임아웃·배포 실패·부팅 변화·자격 불일치를 구분한다. 예측과 보고서의 결정 경계·출처 불일치·HTML escape를 별도 시험했다. 실제 ADB 접속, 기기에서의 실행 및 빌드 대응, System·Radio 실행, 실제 정책 규칙에 대한 접근제어 예측은 아직 남아 있다.
-
-같은 날 후속 수정에서 실행기 자체의 alarm을 장치 FD 정리와 결과 출력까지 유지했다. 호스트에서 `close`를 의도적으로 지연시키는 링커 시험은 1초 제한에서 종료 코드 124를 확인했다. 수정한 C 소스의 Android arm64-v8a 재빌드 산출물은 `output/release-prep-20261115/timeout-arm64/gki-probe`, SHA-256 `546ab1cf079cd37ba53ea0de8bc3a07446d73a68d26ae10cc7bf281e924fcd2d`다. 실제 Android 기기에서의 제한 시간 동작은 아직 검증하지 않았다.
+자동 시험은 호스트 실행기의 성공·실패·타임아웃, 경로 이탈 거부, 모의 ADB의 배포 실패,
+부팅 변화, 자격 불일치, 보고서 입력 해시와 HTML escape를 확인한다. 실제 Android 기기에서
+얻은 관측은 저장소에 포함하지 않는다. System·Radio 실행 문맥과 SELinux 정책 규칙의
+허용 여부는 현재 실행 어댑터의 지원 범위가 아니다.

@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from .model import SCHEMA, digest, identity
 
 MODULE = re.compile(r"\.ko(?:\.(?:gz|xz|zst))?$")
+OBJECT = re.compile(r"\.o$")
 METADATA = {"modules.order", "modules.builtin"}
 METADATA_LIMIT = 16 * 1024 * 1024
 
@@ -39,10 +40,12 @@ def stamp(path):
 
 
 def inventory(build, artifact_dirs=(), *, origin="UNKNOWN"):
+    if len(build.get("source_roots", {})) > 1:
+        raise ValueError("Inventory requires a single component build; use its original build record")
     if origin not in {"GKI", "VENDOR", "OTHER", "UNKNOWN"}:
         raise ValueError("Invalid component origin")
     roots = sorted({Path(p).resolve() for p in artifact_dirs})
-    files, artifacts, diagnostics, modules = {}, [], [], {}
+    files, artifacts, diagnostics, modules, object_orders, module_object_lists = {}, [], [], {}, [], []
     expected = {Path(row["path"]): row for row in build.get("artifacts", [])}
     for root in roots:
         if not root.is_dir():
@@ -85,12 +88,39 @@ def inventory(build, artifact_dirs=(), *, origin="UNKNOWN"):
         if metadata is None:
             return
         basename = PurePosixPath(relative).name
+        if basename.endswith(".mod"):
+            members = [line.strip() for line in metadata.splitlines() if line.strip()]
+            if any(not OBJECT.search(member) or PurePosixPath(member).is_absolute()
+                   for member in members):
+                diagnostics.append({"reason": "INVALID_MODULE_OBJECT_LIST", "artifact": record["id"]})
+                return
+            module_object_lists.append({"artifact_id": record["id"],
+                                        "module_path": module_path(relative[:-4] + ".ko"),
+                                        "artifact_scope": scope, "package": package,
+                                        "members": members, "state": "MODULE_OBJECT_LIST"})
+            return
         state = "BUILTIN_MANIFEST" if basename == "modules.builtin" else "MODULE_ORDER_MANIFEST"
         for line, raw in enumerate(metadata.splitlines(), 1):
             name = raw.strip()
             if not name:
                 continue
             try:
+                if basename == "modules.order" and OBJECT.search(name):
+                    object_path = PurePosixPath(name)
+                    if object_path.is_absolute():
+                        raise ValueError("Object order path must be relative")
+                    # Kbuild commonly writes ../exynos/... paths relative to
+                    # its output directory. Keep that spelling as evidence;
+                    # do not resolve it against the artifact package or infer a .ko.
+                    build_relative = ".." in object_path.parts
+                    normalized = object_path.as_posix() if build_relative else module_path(name)
+                    object_orders.append({"id": identity("object-order", scope, package, record["id"], line),
+                                          "path": normalized, "artifact_scope": scope,
+                                          "package": package, "kernel_release": release(name) or release(relative),
+                                          "artifact_id": record["id"], "line": line,
+                                          "state": "OBJECT_ORDER_MANIFEST",
+                                          "path_resolution": "BUILD_CWD_REQUIRED" if build_relative else "NORMALIZED"})
+                    continue
                 if not MODULE.search(name):
                     raise ValueError("Expected a module file name")
                 item = module(scope, name, package, release(relative))
@@ -116,15 +146,17 @@ def inventory(build, artifact_dirs=(), *, origin="UNKNOWN"):
             original = expected.get(path)
             record["build_snapshot_state"] = "NOT_CAPTURED"
             if original is not None:
+                if original.get("role"):
+                    record["artifact_role"] = original["role"]
                 matched = original.get("exists") is True and all(
                     original.get(key) == record[key] for key in ("size", "sha256"))
                 record["build_snapshot_state"] = "MATCHED" if matched else "MISMATCH"
                 if not matched:
                     diagnostics.append({"artifact": record["id"], "reason": "BUILD_ARTIFACT_MISMATCH",
                                         "expected_sha256": original.get("sha256"), "actual_sha256": record["sha256"]})
-            if path.name in METADATA and before[2] > METADATA_LIMIT:
+            if (path.name in METADATA or path.name.endswith(".mod")) and before[2] > METADATA_LIMIT:
                 raise ValueError("Module metadata exceeds 16 MiB")
-            metadata = path.read_text(encoding="utf-8") if path.name in METADATA else None
+            metadata = path.read_text(encoding="utf-8") if path.name in METADATA or path.name.endswith(".mod") else None
             consume(record, scope, relative, metadata)
             if not path.name.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2")):
                 if before != stamp(path):
@@ -141,7 +173,8 @@ def inventory(build, artifact_dirs=(), *, origin="UNKNOWN"):
                     if stream is None:
                         raise ValueError("Missing archive member stream")
                     h, body = hashlib.sha256(), []
-                    is_metadata = PurePosixPath(member.name).name in METADATA
+                    member_basename = PurePosixPath(member.name).name
+                    is_metadata = member_basename in METADATA or member_basename.endswith(".mod")
                     # Module lists are small; reject anomalous metadata rather than
                     # accumulating an unbounded archive member in memory.
                     if is_metadata and member.size > METADATA_LIMIT:
@@ -182,8 +215,11 @@ def inventory(build, artifact_dirs=(), *, origin="UNKNOWN"):
             "config_sha256": build["config"]["sha256"], "target": build["target"],
             "provenance": build.get("provenance", {}), "origin": {"value": origin, "basis": "CALLER_DECLARED"},
             "artifact_roots": [str(p) for p in roots], "artifacts": artifacts, "components": components,
+            "object_order_entries": object_orders, "module_object_lists": module_object_lists,
             "diagnostics": diagnostics, "compile_database_diagnostics": build.get("diagnostics", []),
             "summary": {"translation_units": len(build.get("commands", [])), "modules": len(modules),
+                        "object_order_entries": len(object_orders),
+                        "module_object_lists": len(module_object_lists),
                         "artifacts": len(artifacts), "diagnostics": len(diagnostics),
                         "valid": not diagnostics,
                         "artifact_read_complete": not any(d["reason"] in {"ARTIFACT_UNAVAILABLE", "ARTIFACT_READ_ERROR"} for d in diagnostics),

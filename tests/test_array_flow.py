@@ -125,16 +125,16 @@ class ArrayFlowTests(unittest.TestCase):
         self.assertEqual(items["live_ops"]["registration_state"], "KNOWN_PATHS_BLOCKED")
         self.assertEqual(items["other_ops"]["registration_state"], "CONDITIONAL")
 
-    def test_many_call_sites_keep_first_eight_rooted_routes(self):
+    def test_many_registration_call_sites_keep_first_32_rooted_routes(self):
         base = BASE.replace('static int setup(void) { return register_chrdev(1, "demo", &parent_ops); }',
                             'static int reg(void) { return register_chrdev(1, "demo", &parent_ops); }\n'
-                            'static int setup(void) {\n' + '\n'.join('reg();' for _ in range(30)) + '\nreturn 0; }')
+                            'static int setup(void) {\n' + '\n'.join('reg();' for _ in range(40)) + '\nreturn 0; }')
         items, _ = analyze('dev = &table[8]; file->f_op = dev->fops;', base=base)
         paths = items['live_ops']['registration_paths']
-        self.assertEqual(len(paths), 8)
+        self.assertEqual(len(paths), 32)
         self.assertTrue(all(p['root_resolved'] for p in paths))
         lines = [p['call_path'][-1]['line'] for p in paths]
-        self.assertEqual(lines, list(range(lines[0], lines[0] + 8)))
+        self.assertEqual(lines, list(range(lines[0], lines[0] + 32)))
 
 
 ROOT = Path(os.environ.get("GKI_COMMON_ROOT", Path(__file__).resolve().parents[2] / "environ/android-kernel-gki/common"))

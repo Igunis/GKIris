@@ -31,6 +31,80 @@ MAKE_CHANGES = {
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_simple_config_make_conditionals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_files(root, {
+                'Makefile': ('ifdef CONFIG_FEATURE\nobj-y += a.o\nelse\nobj-y += b.o\nendif\n'
+                             'ifeq ($(CONFIG_FEATURE),m)\nobj-y += c.o\nendif\n'
+                             'ifneq ($(CONFIG_FEATURE),y)\nobj-y += d.o\nendif\n'
+                             'ifeq ($(CONFIG_FEATURE),)\nobj-y += e.o\nendif\n'),
+            })
+            expected = {'y': {'a.c': 'SELECTED', 'b.c': 'EXCLUDED', 'c.c': 'EXCLUDED',
+                              'd.c': 'EXCLUDED', 'e.c': 'EXCLUDED'},
+                        'm': {'a.c': 'SELECTED', 'b.c': 'EXCLUDED', 'c.c': 'SELECTED',
+                              'd.c': 'SELECTED', 'e.c': 'EXCLUDED'},
+                        'n': {'a.c': 'EXCLUDED', 'b.c': 'SELECTED', 'c.c': 'EXCLUDED',
+                              'd.c': 'SELECTED', 'e.c': 'SELECTED'}}
+            for value, cases in expected.items():
+                for source, state in cases.items():
+                    with self.subTest(config=value, source=source):
+                        actual = Kbuild(root).explain(source, Config({'CONFIG_FEATURE': value}))
+                        self.assertEqual(actual['state'], state)
+            self.assertEqual(Kbuild(root).explain('a.c', Config({}, False))['state'], 'UNKNOWN')
+
+    def test_immediate_assignment_retains_literal_previous_members(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_files(root, {'Makefile': ('lib-y += kept.o\n'
+                                           'lib-y := added.o $(lib-y)\n'
+                                           'obj-y += lib.o\n')})
+            actual = Kbuild(root).explain('kept.c', Config({}, True))
+            self.assertEqual(actual['state'], 'SELECTED')
+
+    def test_arm64_srcarch_literal_selects_architecture_objects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_files(root, {
+                'Makefile': 'VERSION = 6\n',
+                'Kbuild': 'obj-y += arch/$(SRCARCH)/\nobj-y += $(ARCH_DRIVERS)\n',
+                'arch/arm64/Makefile': 'obj-y += kernel/\n',
+                'arch/arm64/kernel/Makefile': 'obj-y += example.o\n',
+            })
+            kbuild = Kbuild(root)
+            selected = kbuild.explain('arch/arm64/kernel/example.c',
+                                      Config({'CONFIG_ARM64': 'y'}))
+            unresolved = kbuild.explain('arch/arm64/kernel/example.c', Config({}, False))
+            self.assertEqual(selected['state'], 'SELECTED')
+            self.assertEqual(unresolved['state'], 'UNKNOWN')
+
+    def test_top_level_kernel_makefile_selects_configured_subdirectory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_files(root, {
+                'Makefile': ('VERSION = 6\ninclude scripts/Kbuild.include\n'
+                             'ifeq ($(need-sub-make),)\nifdef config-build\nelse\n'
+                             'ifeq ($(KBUILD_EXTMOD),)\ncore-y += fs/\nendif\nendif\nendif\n'
+                             '-include $(foreach f,$(existing-targets),$(dir $(f)).$(notdir $(f)).cmd)\n'),
+                'Kbuild': 'always-y += generated-header\n',
+                'fs/Makefile': 'obj-$(CONFIG_TIMERFD) += timerfd.o\n',
+            })
+            kbuild = Kbuild(root)
+            self.assertEqual(kbuild.explain('fs/timerfd.c', Config({'CONFIG_TIMERFD': 'y'}))['state'], 'SELECTED')
+            self.assertEqual(kbuild.explain('fs/timerfd.c', Config({'CONFIG_TIMERFD': 'n'}))['state'], 'EXCLUDED')
+
+    def test_newer_top_level_kbuild_selects_subdirectories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_files(root, {
+                'Makefile': 'VERSION = 6\ncore-y :=\n',
+                'Kbuild': 'obj-y += fs/\n',
+                'fs/Makefile': 'obj-$(CONFIG_TIMERFD) += timerfd.o\n',
+            })
+            kbuild = Kbuild(root)
+            self.assertEqual(kbuild.explain('fs/timerfd.c', Config({'CONFIG_TIMERFD': 'y'}))['state'], 'SELECTED')
+            self.assertEqual(kbuild.explain('fs/timerfd.c', Config({'CONFIG_TIMERFD': 'n'}))['state'], 'EXCLUDED')
+
     def test_cpp_physical_guards(self):
         for name,(text,active) in CPP_CASES.items():
             for newline in ('\n','\r\n'):
@@ -82,7 +156,9 @@ class ReviewRegressions(unittest.TestCase):
                     self.assertEqual((actual['state'],actual['module']),('UNKNOWN',None))
             write_files(root,{'Makefile':'include extra.mk\nobj-y := driver.o\nobj-m :=\n'})
             actual=Kbuild(root).explain('driver.c',Config({},False))
-            self.assertEqual((actual['state'],actual['module']),('UNKNOWN',None))
+            # A later unconditional replacement proves that the earlier
+            # include cannot remove driver.o from the final obj-y list.
+            self.assertEqual((actual['state'],actual['module']),('SELECTED',False))
 
     def test_include_scope_and_parent_context(self):
         with tempfile.TemporaryDirectory() as directory:

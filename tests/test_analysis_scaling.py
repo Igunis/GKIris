@@ -57,11 +57,13 @@ class ResolutionTests(unittest.TestCase):
     def test_index_cli_reports_partial_failure_with_durable_file_error(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / 'file.c').write_text('struct file_operations ops = { .read = handler };')
+            source = root / 'source'
+            source.mkdir()
+            (source / 'file.c').write_text('struct file_operations ops = { .read = handler };')
             output = root / 'index.json'
             with patch('gki_surface.source.parse_file', side_effect=PermissionError('worker unavailable')), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
-                status = main(['index', '--source', str(root), '--workers', '1', '--output', str(output)])
+                status = main(['index', '--source', str(source), '--workers', '1', '--output', str(output)])
             self.assertEqual(status, 2)
             result = read_json(output, 'index')
             self.assertEqual(result['files'][0]['status'], 'PARSE_ERROR')

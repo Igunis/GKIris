@@ -1,6 +1,6 @@
 """Versioned extraction contracts, not a list of ioctl command constants."""
 
-RULE_VERSION = "android14-6.1/5"
+RULE_VERSION = "android14-6.1/8"
 
 TYPES = {
     "file_operations": ("file", {"open", "read", "write", "read_iter", "write_iter", "poll", "mmap", "unlocked_ioctl", "compat_ioctl", "llseek", "release", "flush", "fsync", "fasync", "splice_read", "splice_write", "fallocate", "uring_cmd", "get_unmapped_area", "iterate", "iterate_shared"}),
@@ -29,6 +29,7 @@ TYPES = {
     "configfs_group_operations": ("configfs", {"make_item", "make_group", "drop_item"}),
     "ctl_table": ("sysctl", {"proc_handler"}),
     "genl_ops": ("netlink", {"doit", "dumpit", "start", "done"}),
+    "genl_split_ops": ("netlink", {"doit", "dumpit", "start", "done"}),
     "genl_small_ops": ("netlink", {"doit", "dumpit"}),
     "genl_family": ("netlink", {"pre_doit", "post_doit"}),
     "netlink_kernel_cfg": ("netlink", {"input", "bind", "unbind"}),
@@ -52,6 +53,9 @@ REGISTRATIONS = {
     "register_chrdev": ("file", [2], []),
     "anon_inode_getfd": ("file", [1], ["FD_CREATION_SUCCESS"]),
     "anon_inode_getfile": ("file", [1], ["FD_CREATION_SUCCESS"]),
+    "anon_inode_getfile_fmode": ("file", [1], ["FD_CREATION_SUCCESS"]),
+    "anon_inode_create_getfile": ("file", [1], ["FD_CREATION_SUCCESS"]),
+    "anon_inode_create_getfd": ("file", [1], ["FD_CREATION_SUCCESS"]),
     "anon_inode_getfd_secure": ("file", [1], ["FD_CREATION_SUCCESS"]),
     "anon_inode_getfile_secure": ("file", [1], ["FD_CREATION_SUCCESS"]),
     "alloc_file_pseudo": ("file", [4], ["FD_CREATION_SUCCESS"]),
@@ -101,6 +105,14 @@ REGISTRATIONS = {
     "__platform_driver_register": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
     "pci_register_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
     "usb_register": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "spi_register_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "__spi_register_driver": ("driver", [1], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "i2c_add_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "i2c_register_driver": ("driver", [1], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "i3c_i2c_driver_register": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "sdio_register_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "scsi_register_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
+    "mmc_register_driver": ("driver", [0], ["DEVICE_MATCH", "PROBE_SUCCESS"]),
     "register_pernet_subsys": ("namespace", [0], ["NETWORK_NAMESPACE"]),
     "register_pernet_device": ("namespace", [0], ["NETWORK_NAMESPACE"]),
 }

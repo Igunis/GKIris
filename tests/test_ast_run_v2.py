@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from gki_surface.build import extract_ast, import_build
+from gki_surface.model import SCHEMA
 
 
 class RunV2Tests(unittest.TestCase):
@@ -71,7 +72,7 @@ class RunV2Tests(unittest.TestCase):
         self.assertEqual(recovered["state"], "FINISHED")
         self.assertEqual(recovered["counts"], {"OK": 2})
         self.assertEqual(recovered["manifest"]["sha256"], hashlib.sha256((self.out / "manifest.json").read_bytes()).hexdigest())
-        self.assertEqual(manifest["schema"], "gki-surface/1")
+        self.assertEqual(manifest["schema"], SCHEMA)
 
     def test_stale_start_summary_is_a_valid_incomplete_run(self):
         self.make_incomplete()
@@ -205,7 +206,7 @@ class RunV2Tests(unittest.TestCase):
                 failed = False
                 def replace(path, destination):
                     nonlocal failed
-                    if path.name == "run-record.json.tmp" and not failed:
+                    if path.name.startswith(".run-record.json.") and path.name.endswith(".tmp") and not failed:
                         if json.loads(path.read_bytes())["state"] == state:
                             failed = True
                             raise OSError("injected summary failure")

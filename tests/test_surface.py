@@ -74,6 +74,26 @@ class InventoryTests(unittest.TestCase):
         item = self.find("demo_fops")
         self.assertTrue(any(p["api"] == "misc_register" for p in item["registration_paths"]), item)
         self.assertEqual(item["registration_state"], "CONDITIONAL")
+        endpoint = next(row for row in item["public_endpoints"] if row["kind"] == "device_node")
+        self.assertEqual((endpoint["path"], endpoint["resolution"]), ("/dev/demo", "EXACT"))
+
+    def test_public_endpoint_resolution_is_explicit(self):
+        proc = self.find("demo_proc", "proc_ioctl")
+        endpoint = next(row for row in proc["public_endpoints"] if row["kind"] == "procfs_entry")
+        self.assertEqual((endpoint["path"], endpoint["resolution"]), ("/proc/demo", "EXACT"))
+        self.assertTrue(any(row["kind"] == "debugfs_entry" and
+                            row.get("path") == "/sys/kernel/debug/demo"
+                            for row in self.find("demo_fops")["public_endpoints"]))
+        self.assertTrue(self.result["public_endpoints"])
+
+    def test_ioctl_commands_join_case_and_uapi_definition(self):
+        item = self.find("demo_fops")
+        commands = {row["name"]: row for row in item["ioctl_commands"]}
+        self.assertEqual(set(commands), {"DEMO_GET", "DEMO_SET"})
+        self.assertEqual(commands["DEMO_GET"]["encoding"]["direction"], "READ")
+        self.assertEqual(commands["DEMO_SET"]["encoding"]["data_type"], "struct demo_arg")
+        self.assertEqual(commands["DEMO_SET"]["selector_state"], "HANDLER_PARAMETER")
+        self.assertEqual(self.result["summary"]["ioctl_commands"], 2)
 
     def test_compat_inactive_retained(self):
         variants = [i for i in self.result["interfaces"] if i["object"] == "demo_fops" and i["operation"] == "compat_ioctl"]
@@ -202,9 +222,13 @@ class CliTests(unittest.TestCase):
     def test_index_cache_replays_identical_inventory(self):
         with tempfile.TemporaryDirectory() as name:
             cache = Path(name) / "cache.sqlite3"
-            first = index_tree(ROOT, workers=2, cache_path=cache)
-            second = index_tree(ROOT, workers=2, cache_path=cache)
+            first_stats, second_stats = {}, {}
+            first = index_tree(ROOT, workers=2, cache_path=cache, stats=first_stats)
+            second = index_tree(ROOT, workers=2, cache_path=cache, stats=second_stats)
             self.assertEqual(first, second)
+            self.assertGreater(first_stats["misses"], 0)
+            self.assertEqual(second_stats["hits"], first_stats["misses"])
+            self.assertEqual(second_stats["misses"], 0)
 
     def test_user_workflow(self):
         with tempfile.TemporaryDirectory() as name:
@@ -218,7 +242,7 @@ class CliTests(unittest.TestCase):
                 completed = subprocess.run([sys.executable, "-m", "gki_surface.cli", *args],
                                            text=True, capture_output=True, timeout=45)
                 self.assertEqual(completed.returncode, 0, (args, completed.stderr))
-            self.assertIn("GKI 인터페이스 정적 분석 결과", report.read_text())
+            self.assertIn("커널 인터페이스 분석 결과", report.read_text())
             result = json.loads(analysis.read_text())
             item = next(i for i in result["interfaces"] if i["handler"] == "live_ioctl")
             explanation = subprocess.run([sys.executable, "-m", "gki_surface.cli", "explain", "--analysis", str(analysis), "--id", item["id"]],

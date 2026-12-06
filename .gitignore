@@ -23,6 +23,8 @@ htmlcov/
 /output/
 *.sqlite3
 *.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
 *.log
 
 # Editor, operating-system, and temporary files
@@ -37,5 +39,10 @@ htmlcov/
 *~
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
 /tmp/
 /temp/

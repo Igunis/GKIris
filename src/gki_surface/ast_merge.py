@@ -24,7 +24,7 @@ import ijson
 from .ast_recovery import recover_run
 from .build import ast_command
 from .config import Config
-from .model import SCHEMA, digest, identity
+from .model import SCHEMA, digest, identity, supports_schema
 
 PROVENANCE_FORMAT = "gki-surface/ast-merge-provenance"
 BUILD_FORMAT = "gki-surface/ast-merge-build-evidence"
@@ -324,7 +324,7 @@ class Merger:
     def read_build(self, path):
         self.build_ref = self.checked.observe(path)
         layout(path, ("commands", "diagnostics", "artifacts"), ("schema", "kind", "source_root", "config", "compile_database", "target"))
-        require(value(path, "schema") == SCHEMA and value(path, "kind") == "build", "Expected original build file")
+        require(supports_schema(value(path, "schema")) and value(path, "kind") == "build", "Expected original build file")
         self.source = absolute(value(path, "source_root")).resolve()
         self.config = value(path, "config")
         self.compdb = value(path, "compile_database")
@@ -672,7 +672,7 @@ class Merger:
             path = Path(directory) / "manifest.json"
             cli_directory = absolute(json.loads(run_payload)["cli_directory"])
             layout(path, ("entries", "facts", "functions"), ("schema", "kind", "source_root", "config_sha256"))
-            require(value(path, "schema") == SCHEMA and value(path, "kind") == "ast", "Incompatible AST schema/kind")
+            require(supports_schema(value(path, "schema")) and value(path, "kind") == "ast", "Incompatible AST schema/kind")
             require(value(path, "source_root") == str(self.source) and value(path, "config_sha256") == self.config["sha256"], "Manifest config/source mismatch")
             selected = self.db.execute("SELECT idx,original,recovered FROM commands WHERE run=? ORDER BY idx", (number,))
             for entry in items(path, "entries.item"):

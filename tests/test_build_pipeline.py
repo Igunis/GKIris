@@ -191,7 +191,7 @@ class AstRecordingFailureTests(unittest.TestCase):
                 def replace(path, destination):
                     nonlocal failed
                     match = point == "manifest_replace" and Path(destination).name == "manifest.json"
-                    if path.name == "run-record.json.tmp":
+                    if path.name.startswith(".run-record.json.") and path.name.endswith(".tmp"):
                         data = json.loads(path.read_text())
                         match |= point == "finalization" and data["state"] == "FINISHED"
                     if match and not failed:
@@ -259,7 +259,7 @@ class AstRecordingFailureTests(unittest.TestCase):
             return original_emit(run, event, **fields)
 
         def replace(path, destination):
-            if path.name == "run-record.json.tmp" and previous:
+            if path.name.startswith(".run-record.json.") and path.name.endswith(".tmp") and previous:
                 raise OSError(errno.ENOSPC, "persistent record device failure")
             return original_replace(path, destination)
 

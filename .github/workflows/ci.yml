@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: python -m pip install -e .
+      - name: Unit tests
+        run: python -m unittest discover -s tests -q
+      - name: Evaluation and independent baseline tests
+        run: |
+          python -m unittest discover -s evaluation -p 'test_*.py' -q
+          python -m unittest discover -s baselines -p 'test_*.py' -q
+      - name: Cache and incremental storage performance gate
+        run: python -m evaluation.performance_gate
+      - name: Source and shell checks
+        run: |
+          python -m compileall -q src evaluation baselines
+          bash -n scripts/*.sh
+      - name: Mini analysis smoke test
+        run: |
+          test_dir="$(mktemp -d)"
+          gkiris index --source tests/fixtures/mini --workers 1 --output "$test_dir/index.json"
+          gkiris build-import --source tests/fixtures/mini --config tests/fixtures/mini/final.config --output "$test_dir/build.json"
+          gkiris analyze --index "$test_dir/index.json" --build "$test_dir/build.json" --output "$test_dir/analysis.json"
+          gkiris summary --analysis "$test_dir/analysis.json"
+      - name: Build wheel
+        run: python -m pip wheel --no-deps . -w dist

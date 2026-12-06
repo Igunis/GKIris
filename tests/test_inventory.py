@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gki_surface.cli import main
+from gki_surface.build import import_build
 from gki_surface.inventory import inventory, module_path
 from gki_surface.model import SCHEMA, digest, read_json, write_json
 
@@ -66,6 +67,31 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse((self.root / 'lib').exists())
         self.assertEqual(len(result['artifacts']), 4)
 
+    def test_object_order_is_recorded_without_inventing_a_module(self):
+        self.artifact('modules.order', b'drivers/foo.o\ndrivers/bar.ko\n')
+        result = inventory(self.build, [self.root])
+        self.assertTrue(result['summary']['valid'])
+        self.assertEqual(result['summary']['object_order_entries'], 1)
+        self.assertEqual(result['object_order_entries'][0]['path'], 'drivers/foo.o')
+        self.assertEqual([item['path'] for item in result['components'] if item['kind'] == 'module'],
+                         ['drivers/bar.ko'])
+
+    def test_build_relative_object_order_keeps_unresolved_cwd(self):
+        self.artifact('modules.order', b'../exynos/drivers/foo.o\n')
+        result = inventory(self.build, [self.root])
+        self.assertTrue(result['summary']['valid'])
+        self.assertEqual(result['object_order_entries'][0]['path'], '../exynos/drivers/foo.o')
+        self.assertEqual(result['object_order_entries'][0]['path_resolution'], 'BUILD_CWD_REQUIRED')
+        self.assertEqual(result['summary']['modules'], 0)
+
+    def test_module_object_list_is_evidence_without_binary_inference(self):
+        self.artifact('snvm_spi.mod', b'../exynos/snvm_spi_core.o\n')
+        result = inventory(self.build, [self.root])
+        self.assertTrue(result['summary']['valid'])
+        self.assertEqual(result['summary']['modules'], 0)
+        self.assertEqual(result['module_object_lists'][0]['module_path'], 'snvm_spi.ko')
+        self.assertEqual(result['module_object_lists'][0]['members'], ['../exynos/snvm_spi_core.o'])
+
     def test_packages_and_releases_are_not_merged(self):
         self.archive('a.tar.gz', [('lib/modules/6.1/modules.builtin', b'kernel/drivers/a.ko\n'),
                                   ('lib/modules/6.2/modules.order', b'kernel/drivers/a.ko\n')])
@@ -91,6 +117,18 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(result['summary']['build_snapshot_matches'])
         self.assertEqual(result['artifacts'][0]['build_snapshot_state'], 'MISMATCH')
         self.assertEqual(result['diagnostics'][0]['reason'], 'BUILD_ARTIFACT_MISMATCH')
+
+    def test_artifact_roles_preserve_same_named_files_in_different_packages(self):
+        config = self.artifact('.config', b'')
+        kernel = self.artifact('kernel-dist/snvm_spi.ko', b'kernel')
+        standalone = self.artifact('snvm-dist/snvm_spi.ko', b'standalone')
+        build = import_build(self.root, config, None, [], 'fixture', capture_git=False,
+                             artifact_roles=[('kernel-dist', kernel), ('snvm-dist', standalone)])
+        result = inventory(build)
+        roles = {row['path']: row['artifact_role'] for row in result['artifacts']}
+        self.assertEqual(roles[str(kernel)], 'kernel-dist')
+        self.assertEqual(roles[str(standalone)], 'snvm-dist')
+        self.assertNotEqual(result['artifacts'][0]['sha256'], result['artifacts'][1]['sha256'])
 
     def test_symlink_files_directories_and_archive_links_are_listed_not_followed(self):
         outside = self.root / 'outside'
@@ -123,6 +161,13 @@ class InventoryTests(unittest.TestCase):
             result = inventory(self.build, [self.root])
         self.assertFalse(result['summary']['artifact_read_complete'])
         self.assertEqual(result['summary']['modules'], 0)
+
+    def test_oversized_local_module_object_list_is_not_read(self):
+        self.artifact('driver.mod', b'driver.o\n')
+        with patch('gki_surface.inventory.METADATA_LIMIT', 5):
+            result = inventory(self.build, [self.root])
+        self.assertFalse(result['summary']['artifact_read_complete'])
+        self.assertEqual(result['summary']['module_object_lists'], 0)
 
     def test_unsafe_paths_rejected(self):
         for name in ('../bad.ko', '/bad.ko', 'drivers/../../bad.ko'):

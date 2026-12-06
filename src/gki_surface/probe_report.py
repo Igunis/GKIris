@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 import ijson
 
-from .model import SCHEMA, digest, identity, read_json, write_json
+from .model import SCHEMA, digest, identity, read_json, supports_schema, write_json
 from .probe import read_catalog
 
 OBSERVATION_STATES = {"SUCCESS", "FAILURE", "TIMEOUT", "SKIPPED", "TOOL_ERROR"}
@@ -29,7 +29,7 @@ def _selected_analysis(path, target_ids):
                 metadata[prefix] = value
             if len(metadata) == 2:
                 break
-    if metadata != {"schema": SCHEMA, "kind": "analysis"}:
+    if not supports_schema(metadata.get("schema")) or metadata.get("kind") != "analysis":
         raise ValueError("Expected analysis input with the current schema")
     selected = {}
     for collection in ("interfaces", "syscalls"):
@@ -265,6 +265,20 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
     binary_links, binary_inputs = _running_binary_links(
         analysis_path, build_path, vmlinux_path, linkage_path, syscall_link_path,
         snapshot, run, target_ids)
+    source_inputs = {
+        "catalog": {"path": str(Path(catalog_path).resolve()), "sha256": catalog_hash},
+        "snapshot": {"path": str(Path(snapshot_path).resolve()), "sha256": snapshot_hash},
+        "run": {"path": str(Path(run_path).resolve()), "sha256": digest(Path(run_path))},
+    }
+    if analysis_path:
+        source_inputs["analysis"] = {
+            "path": str(Path(analysis_path).resolve()), "sha256": analysis_hash}
+    if prediction_path:
+        source_inputs["prediction"] = {
+            "path": str(Path(prediction_path).resolve()),
+            "sha256": digest(Path(prediction_path)),
+        }
+    source_inputs.update(binary_inputs)
     objects = {row.get("path"): row for row in snapshot.get("objects", [])}
     commands = {row.get("id"): row for row in run.get("commands", [])}
     state_changed = any(item.get("reason") == "STATE_CHANGED"
@@ -316,6 +330,7 @@ def compose_report(catalog_path, snapshot_path, run_path, *, analysis_path=None,
         "serial": snapshot["serial"], "catalog_sha256": catalog_hash,
         "snapshot_sha256": snapshot_hash, "run_sha256": digest(Path(run_path)),
         "analysis_sha256": analysis_hash,
+        "inputs": source_inputs,
         "binary_inputs": binary_inputs,
         "prediction_sha256": digest(Path(prediction_path)) if prediction_path else None,
         "build_match": run.get("build_match", "UNKNOWN"),

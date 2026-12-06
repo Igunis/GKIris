@@ -9,7 +9,7 @@ from pathlib import Path
 
 import ijson
 
-from .model import SCHEMA
+from .model import SCHEMA, supports_schema
 
 
 class JsonAstReader:
@@ -24,8 +24,8 @@ class JsonAstReader:
                 self.header[field] = value(self.path, field)
         except ijson.JSONError as error:
             raise ValueError("Malformed AST JSON") from error
-        if self.header["schema"] != SCHEMA or self.header["kind"] != "ast":
-            raise ValueError("Expected a gki-surface/1 AST input")
+        if not supports_schema(self.header["schema"]) or self.header["kind"] != "ast":
+            raise ValueError(f"Expected a {SCHEMA} AST input")
         self.entries = list(self.records("entries"))
 
     def records(self, field):

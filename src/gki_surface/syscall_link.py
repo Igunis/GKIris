@@ -14,7 +14,7 @@ from pathlib import Path
 
 import ijson
 
-from .model import SCHEMA, digest, read_json
+from .model import SCHEMA, digest, read_json, supports_schema
 
 
 TABLES = {"native": ("arch/arm64/kernel/sys.c", "sys_call_table"),
@@ -233,7 +233,7 @@ def _analysis_declarations(path: Path, build: dict) -> dict[tuple[str, int], lis
                 metadata[prefix] = value
                 if len(metadata) == 4:
                     break
-    if (metadata.get("schema") != SCHEMA or metadata.get("kind") != "analysis" or
+    if (not supports_schema(metadata.get("schema")) or metadata.get("kind") != "analysis" or
             metadata.get("source_root") != build["source_root"] or
             metadata.get("config_sha256") != build["config"]["sha256"]):
         raise ValueError("Analysis does not match build")

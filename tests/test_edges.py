@@ -30,6 +30,53 @@ static struct miscdevice dev = { .fops = &ops };
 
 
 class EdgeTests(unittest.TestCase):
+    def test_many_callbacks_through_one_registration_wrapper_keep_routes(self):
+        source = "struct file_operations { long (*read)(void *); };\n"
+        for number in range(12):
+            source += (f"static long read_{number}(void *p) {{ return {number}; }}\n"
+                       f"static const struct file_operations ops_{number} = {{ .read = read_{number} }};\n")
+        source += ('static void publish(const struct file_operations *fops) { '
+                   'debugfs_create_file("x", 0400, 0, 0, fops); }\n'
+                   'static int init(void) {\n')
+        source += "".join(f"publish(&ops_{number});\n" for number in range(12))
+        source += "return 0; }\nmodule_init(init);\n"
+        result = analyze_source(source)
+        self.assertEqual(len(result["interfaces"]), 12)
+        self.assertTrue(all(item["registration_state"] == "CONDITIONAL"
+                            for item in result["interfaces"]))
+
+    def test_new_anon_inode_creation_variants_link_operations(self):
+        result = analyze_source("""
+struct file_operations { long (*unlocked_ioctl)(void *, unsigned int, unsigned long); };
+static long demo_ioctl(void *file, unsigned int cmd, unsigned long arg) { return cmd; }
+static const struct file_operations demo_fops = { .unlocked_ioctl = demo_ioctl };
+static int demo_init(void) {
+    anon_inode_getfile_fmode("demo", &demo_fops, 0, 0, 0);
+    anon_inode_create_getfile("demo", &demo_fops, 0, 0, 0);
+    anon_inode_create_getfd("demo", &demo_fops, 0, 0, 0);
+    return 0;
+}
+module_init(demo_init);
+""")
+        item = next(row for row in result["interfaces"] if row["handler"] == "demo_ioctl")
+        self.assertEqual({path["api"] for path in item["registration_paths"]},
+                         {"anon_inode_getfile_fmode", "anon_inode_create_getfile",
+                          "anon_inode_create_getfd"})
+
+    def test_generic_netlink_split_operations_are_registered(self):
+        result = analyze_source("""
+struct genl_split_ops { int (*dumpit)(void *, void *); };
+struct genl_family { const struct genl_split_ops *split_ops; };
+static int demo_dump(void *skb, void *cb) { return 0; }
+static const struct genl_split_ops split_ops[] = { { .dumpit = demo_dump } };
+static struct genl_family family = { .split_ops = split_ops };
+static int demo_init(void) { return genl_register_family(&family); }
+module_init(demo_init);
+""")
+        item = next(row for row in result["interfaces"] if row["handler"] == "demo_dump")
+        self.assertTrue(any(path["api"] == "genl_register_family" and path["root_resolved"]
+                            for path in item["registration_paths"]))
+
     def test_config_blocks_registration(self):
         result = analyze_source(BASE + """
 static int setup(void) {
@@ -69,6 +116,34 @@ module_init(setup);
         item = next(i for i in result["interfaces"] if i["object"] == "ops")
         self.assertTrue(any(p["api"] == "misc_register" and p["root_resolved"] for p in item["registration_paths"]))
         self.assertIn("MODULE_LOAD", item["runtime_conditions"])
+
+    def test_generic_module_driver_roots_vendor_probe(self):
+        code = BASE + """
+static int vendor_probe(void) { return misc_register(&dev); }
+static struct i2c_driver vendor_driver = { .probe = vendor_probe };
+module_driver(vendor_driver, vendor_bus_register, vendor_bus_unregister);
+"""
+        parsed = parse_file("d.c", code.encode())
+        self.assertFalse(any(row.get("reason") == "UNMODELED_REGISTRATION_API"
+                             for row in parsed["diagnostics"]))
+        result = analyze_source(code, "CONFIG_DEMO=m\n")
+        item = next(candidate for candidate in result["interfaces"]
+                    if candidate["object"] == "ops")
+        self.assertTrue(any(path["api"] == "misc_register" and path["root_resolved"]
+                            for path in item["registration_paths"]))
+
+    def test_i2c_add_driver_reaches_probe_from_init(self):
+        code = BASE + """
+static int vendor_probe(void) { return misc_register(&dev); }
+static struct i2c_driver vendor_driver = { .probe = vendor_probe };
+static int setup_driver(void) { return i2c_add_driver(&vendor_driver); }
+module_init(setup_driver);
+"""
+        result = analyze_source(code, "CONFIG_DEMO=m\n")
+        item = next(candidate for candidate in result["interfaces"]
+                    if candidate["object"] == "ops")
+        self.assertTrue(any(path["api"] == "misc_register" and path["root_resolved"]
+                            for path in item["registration_paths"]))
 
     def test_macro_definition_is_not_registration(self):
         parsed = parse_file("include/demo.h", b"#define module_misc_device(dev) \\\n+ module_driver(dev, misc_register, misc_deregister)\n")
@@ -112,6 +187,42 @@ module_init(setup);
         item = result["interfaces"][0]
         self.assertIn("DEVICE_MATCH", item["runtime_conditions"])
         self.assertEqual(item["registration_state"], "CONDITIONAL")
+
+    def test_config_selected_platform_or_spi_probe_publishes_only_its_interface(self):
+        code = BASE + """
+struct platform_driver { int (*probe)(void *); };
+struct spi_driver { int (*probe)(void *); };
+static const struct file_operations spi_ops = { .unlocked_ioctl = test_ioctl };
+static struct miscdevice spi_dev = { .fops = &spi_ops };
+static int platform_probe(void *p) { return misc_register(&dev); }
+static int spi_probe(void *p) { return misc_register(&spi_dev); }
+static struct platform_driver pdrv = { .probe = platform_probe };
+static struct spi_driver sdrv = { .probe = spi_probe };
+static int setup(void) {
+    bool use_platform_drv = false;
+#ifdef CONFIG_CHOOSE_PLATFORM
+    use_platform_drv = true;
+#endif
+    if (use_platform_drv)
+        return platform_driver_register(&pdrv);
+    else
+        return spi_register_driver(&sdrv);
+}
+module_init(setup);
+"""
+        for enabled, expected, excluded in ((True, "ops", "spi_ops"), (False, "spi_ops", "ops")):
+            with self.subTest(enabled=enabled):
+                config = "CONFIG_DEMO=y\n" + ("CONFIG_CHOOSE_PLATFORM=y\n" if enabled else
+                                               "# CONFIG_CHOOSE_PLATFORM is not set\n")
+                items = {item["object"]: item for item in analyze_source(code, config)["interfaces"]}
+                self.assertTrue(any(path["api"] == "misc_register" and path["root_resolved"]
+                                    for path in items[expected]["registration_paths"]))
+                self.assertFalse(any(path["api"] == "misc_register" and path["root_resolved"] and
+                                     path["state"] != "BLOCKED_BY_CONFIG"
+                                     for path in items[excluded]["registration_paths"]))
+                for item in items.values():
+                    self.assertFalse(any(path["api"] in {"platform_driver_register", "spi_register_driver"}
+                                         for path in item["registration_paths"]))
 
     def test_unrooted_registration_unknown(self):
         result = analyze_source(BASE + "static int never_called(void) { return misc_register(&dev); }")

@@ -1,11 +1,8 @@
-# GKI 설정 기반 인터페이스 분석기
+# GKIris 사용법과 근거 수준
 
-> 최신 sky 검수 상태·입력/색인 해시·지원 한계는 별도 현재 문서를 따른다. 물리 행 수정은 독립 승인됐다.
-> [현재 인계](sky-final-handoff.md) · [개인 1차 기준 대조](sky-phase1-acceptance.md). 개인 기준 대조는 [독립 검수](evidence/phase1-final-20261029/REVIEW.txt) 통과. [쉬운 제출 요약](sky-submission.md).
+## 분석 대상과 입력
 
-## 현재 구현과 해석 범위
-
-`gki-surface`는 ARM64 GKI 소스의 인터페이스 후보, 설정 조건, 처리 함수,
+`gkiris`는 ARM64 GKI 소스의 인터페이스 후보, 설정 조건, 처리 함수,
 등록·생성 경로를 JSON으로 정리하는 Python CLI다. 실행 중인 기기의 등록 성공이나
 특정 앱의 접근 권한을 판정하지 않는다.
 
@@ -15,8 +12,12 @@ Clang AST 확인을 분리한다. 빌드되지 않은 후보도 제외 근거 �
 
 대규모 색인은 `--cache output/phase1/index-cache.sqlite3`로 중간 파싱 결과를 보존하고
 같은 소스·추출기에서 재시작할 수 있다. 소스·추출 규칙이 바뀌면 해당 항목을 재분석한다.
+생성된 색인이 256 MiB 이상이면 `analyze`는 호출·대입 사실을 SQLite 보조 색인으로 옮겨
+자동으로 디스크 모드를 사용한다. 보조 색인은 원본 색인의 SHA-256이 같을 때만 재사용하며,
+함수별 사실을 필요할 때 읽는다. 강제로 비교하려면 `--index-mode memory|disk`, 보조 색인
+위치를 고정하려면 `--index-cache /path/to/analysis-index.sqlite3`를 지정한다.
 
-### 구현된 모델
+### 지원하는 인터페이스
 
 - 파일·문자 장치·익명 FD: `file_operations`, misc/cdev 등록, 익명 FD 생성, fops 교체.
 - 특수 inode: `init_special_inode`의 조건부 `inode->i_fop` 대입과 선택된 VFS 연산 객체를 소스 생성 경로로 연결. 실제 inode·장치 존재는 런타임 조건.
@@ -26,53 +27,58 @@ Clang AST 확인을 분리한다. 빌드되지 않은 후보도 제외 근거 �
 - sysfs·configfs: 속성·그룹·타입 컨테이너와 show/store 및 바이너리 콜백.
 - sysctl: ctl_table의 proc_handler와 등록 함수·설정별 스텁.
 - Netlink: family/ops, kernel_cfg, rtnetlink 등록과 콜백.
-- 시스템 콜: ARM64 native/AArch32 테이블의 번호·엔트리·분기. 별도 `syscall-link`로
+- 시스템 콜: ARM64 native 헤더와 AArch32의 `unistd32.h` 또는 `syscall_32.tbl`에서
+  번호·엔트리·분기를 읽는다. 별도 `syscall-link`로
   동일 빌드의 최종 ELF 슬롯 대상과 정적 `-ENOSYS` 본문을 검증한다. 나머지 함수 의미와
   기기에서의 호출 가능성은 별도로 확인해야 한다.
 
 구현된 모델은 각 계열의 모든 등록 관용구를 지원한다는 뜻이 아니다.
-명령 코드·인자 구조·취약점 탐지·권한 판정·외부 벤더 모듈은 대상 밖이다.
+ioctl 명령 정의는 `_IO*` 형식과 처리 함수의 분기를 연결하지만, 인자 구조의 의미·
+취약점 탐지·권한 판정은 대상 밖이다. 외부 벤더 모듈은
+별도 소스 구성요소와 빌드 근거를 제공한 범위에서만 연결한다.
 
 ## 설치와 시험
 
-Windows PowerShell이 아니라 WSL Ubuntu에서 실행한다. 기존 커널 소스는 수정하지 않는다.
+Linux 또는 WSL의 Bash에서 실행한다. 기존 커널 소스는 수정하지 않는다.
 
 ```sh
-cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
+cd /absolute/path/to/kernel-source-analyzer
+ANALYZER_ROOT=$PWD
+GKI_ROOT=/absolute/path/to/android_gki_kernel
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
-GKI_TEST_CLANG="$PWD/../environ/android-kernel-gki/prebuilts/clang/host/linux-x86/clang-r487747c/bin/clang" \
+GKI_COMMON_ROOT="$GKI_ROOT/common" \
+GKI_TEST_CLANG="$GKI_ROOT/prebuilts/clang/host/linux-x86/clang-r487747c/bin/clang" \
   .venv/bin/python -m unittest discover -s tests -v
 ```
 
 `python3 -m venv`가 실패하면 Ubuntu의 대응 `python3-venv` 패키지가 필요하다.
-툴체인에 포함된 Python 3.10은 이 환경에서 SSL을 사용할 수 없었으므로 의존성 설치에는
-시스템 Python 3.12의 가상환경을 사용했다.
+가상환경은 시스템 Python으로 만들고, Clang은 해당 GKI 빌드에 사용한 도구를 지정한다.
 
 `tests/fixtures/mini`는 순수 시험용 소스다. 시스템 콜 번호·등록 조건 시험 결과를
 실기기 접근 성공이나 커널 전체 정확도로 해석하면 안 된다.
 
-## 사용 순서
+## 빌드 근거를 포함한 분석 절차
 
 ### 1. 기준 빌드
 
 ```sh
-cd /mnt/d/ssa_android_kernel/environ/android-kernel-gki
-taskset -c 1 nice -n 19 ionice -c 3 tools/bazel run --jobs=1 //common:kernel_aarch64_compile_commands -- \
-  /mnt/d/ssa_android_kernel/gki-surface-analyzer/output/phase1/compile_commands.json
+mkdir -p "$ANALYZER_ROOT/output/phase1"
+cd "$GKI_ROOT"
+tools/bazel --batch run --jobs=1 //common:kernel_aarch64_compile_commands -- \
+  "$ANALYZER_ROOT/output/phase1/compile_commands.json"
+cd "$ANALYZER_ROOT"
 ```
 
 이 명령은 실제 빌드를 수행한다. `compile_commands.json`이 없으면 성공한 것으로
-간주하지 않는다. 필요하면 공식 `--config=local --cache_dir=/tmp/gki-surface-cache-20261016`
-옵션으로 별도 Linux 캐시를 사용한다. `--config=fast`는 설정을 바꿀 수 있으므로 기준
-빌드 대신 암묵적으로 사용하지 않는다. 현재 체크아웃은 대소문자 구분이 없는 Windows
-드라이브에 있어 완전한 빌드 재현에 문제가 있을 수 있다.
+간주하지 않는다. 필요하면 해당 Kleaf 버전의 로컬 캐시 옵션을 명시한다.
+`--config=fast`는 설정을 바꿀 수 있으므로 기준 빌드 대신 암묵적으로 사용하지 않는다.
 
 ### 2. 전체 소스 색인
 
 ```sh
-cd /mnt/d/ssa_android_kernel/gki-surface-analyzer
-.venv/bin/gki-surface index --source ../environ/android-kernel-gki/common \
+cd "$ANALYZER_ROOT"
+.venv/bin/gkiris index --source "$GKI_ROOT/common" \
   --cache output/phase1/index-cache.sqlite3 \
   --output output/phase1/source-index.json
 ```
@@ -90,7 +96,7 @@ C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해
 ### 3. 빌드 입력 수집
 
 ```sh
-.venv/bin/gki-surface build-import --source ../environ/android-kernel-gki/common \
+.venv/bin/gkiris build-import --source "$GKI_ROOT/common" \
   --config /absolute/path/to/final/.config \
   --compdb output/phase1/compile_commands.json \
   --artifact /absolute/path/to/vmlinux \
@@ -102,10 +108,24 @@ C/H, Kbuild/Makefile/Kconfig, syscall table, Rust/assembly 파일을 조사·해
 `--config-kind fragment`를 지정한다. 이때 없는 설정을 `n`으로 단정하지 않는다.
 Git HEAD, 변경 목록과 diff를 수집하며, 색인에는 조사한 모든 소스의 내용 해시를 보존한다.
 
+제조사 출력 디렉터리에 자료가 흩어져 있으면 다음 명령으로 빌드 입력과 목록을 함께 만든다.
+
+```sh
+.venv/bin/gkiris build-auto-import --source /absolute/path/to/kernel \
+  --build-dir /absolute/path/to/out --output-dir output/phase1/oem
+```
+
+정확히 하나인 `.config`와 `compile_commands.json`을 고른다. 컴파일 DB가 없으면 Kbuild
+`.cmd`의 `cmd_`/`savedcmd_` 컴파일 대입을 shell로 실행하지 않고 인자 배열로 변환한다.
+설정이 여러 개면 `--config`, DB가 여러 개면 `--compdb`로 직접 지정해야 한다.
+`vmlinux`, `System.map`, BTF, `Module.symvers`, `modules.order`, `modules.builtin`, `.mod`,
+모듈 바이너리와 모듈 아카이브를 역할별 산출물로 기록한다. 자동 발견은 파일의 같은 빌드
+출처까지 증명하지 않으므로 필요하면 별도 빌드 실행 근거를 연결한다.
+
 제공된 산출물과 모듈 목록은 다음 명령으로 별도 수집한다. 이 명령은 커널을 빌드하지 않는다.
 
 ```sh
-.venv/bin/gki-surface inventory --build output/phase1/build.json \
+.venv/bin/gkiris inventory --build output/phase1/build.json \
   --artifact-dir /absolute/path/to/kernel_aarch64 \
   --origin GKI --output output/phase1/inventory.json
 ```
@@ -124,7 +144,7 @@ tar 패키지는 디스크에 풀지 않고 읽는다. 링크와 비정규 항�
 인터페이스 소스 연결을 별도로 대조한다.
 
 ```sh
-.venv/bin/gki-surface inventory-link --build output/phase1/build.json \
+.venv/bin/gkiris inventory-link --build output/phase1/build.json \
   --inventory output/phase1/inventory.json --analysis output/phase1/analysis.json \
   --build-evidence /absolute/path/to/observed-build-evidence.json \
   --output output/phase1/linkage.json
@@ -144,15 +164,41 @@ tar 패키지는 디스크에 풀지 않고 읽는다. 링크와 비정규 항�
 이 상태는 해당 연산 객체의 필드 재배치 증명이 아니다.
 해당 후보의 전처리 분기 활성화와 모듈 배치·로드도 이 명령으로 확정하지 않는다.
 
+분석 결과에 컴파일·ELF 근거를 붙여 하나의 JSON으로 보려면 원본 분석과
+`inventory-link` 결과를 지정한다. 입력 해시와 현재 소스 및 `.ko` 해시를
+다시 확인한다. 옮긴 소스나 산출물은 원래 디렉터리와 현재 디렉터리를
+`--path-alias`로 연결할 수 있다.
+
+```sh
+.venv/bin/gkiris analysis-enrich \
+  --analysis output/phase1/analysis.json \
+  --linkage output/phase1/linkage.json \
+  --output output/phase1/analysis-with-build.json
+```
+
+결과의 `compiled_evidence.state`는 `COMPILE_COMMAND_RECORDED`,
+`SOURCE_IN_ATTESTED_BUILD`, `BUILTIN_HANDLER_SYMBOL_FOUND`,
+`MODULE_OBJECT_HANDLER_REFERENCE_VERIFIED`, `MODULE_FIELD_RELOCATION_CONFIRMED`를
+구분한다. 마지막 상태만 해당 모듈 객체의 필드 재배치까지 확인한 것이다.
+`interface_groups.operations[]`에도 상태 요약이 붙는다. 같은 분석 JSON과
+최종 `.config`에서 만든 빌드 기록을 사용해야 하며, 외부 모듈은 별도 분석과
+빌드 기록을 먼저 연결한다.
+
 ARM64 syscall 테이블은 `arch/arm64/kernel/sys.c`와 `sys32.c`의 성공한
 Clang 전처리 실행 기록이 있을 때 최종 ELF와 대조할 수 있다.
 
 ```sh
-.venv/bin/gki-surface syscall-link --build output/phase1/build.json \
+.venv/bin/gkiris syscall-link --build output/phase1/build.json \
   --native-evidence /absolute/path/to/native/run-evidence.json \
   --compat-evidence /absolute/path/to/compat/run-evidence.json \
-  --analysis output/phase1/analysis.json --output output/phase1/syscall-link.json
+  --analysis output/phase1/analysis.json --output output/phase1/syscall-link.json \
+  --analysis-output output/phase1/analysis-with-syscall-link.json
 ```
+
+`--analysis-output`은 원본 분석 JSON을 보존하고, 각 `syscalls` 항목에
+`link_state`와 검증된 ELF 테이블 대상 근거를 붙인다. 입력 분석 JSON의
+해시와 설정·소스 루트가 검증 기록과 일치해야 한다. 기존 검증 기록을
+재사용할 때는 `analysis-enrich --analysis ... --syscall-link ... --output ...`을 쓴다.
 
 이 명령은 실행 기록·전처리 출력·현재 `vmlinux`·`System.map`의 해시와
 451개씩의 테이블 슬롯, ELF 함수 주소, 상대 재배치를 대조한다.
@@ -167,7 +213,7 @@ Clang 전처리 실행 기록이 있을 때 최종 ELF와 대조할 수 있다.
 ### 4. Clang 확인
 
 ```sh
-.venv/bin/gki-surface ast --build output/phase1/build.json \
+.venv/bin/gkiris ast --build output/phase1/build.json \
   --file drivers/android/binder.c --output-dir output/phase1/ast
 ```
 
@@ -175,6 +221,19 @@ Clang 전처리 실행 기록이 있을 때 최종 ELF와 대조할 수 있다.
 진단을 보존한다. 임의 shell 명령은 실행하지 않으며, Clang 명령에서 object/의존성 파일
 출력 옵션을 제거한다. 플러그인과 response file은 자동 재실행하지 않는다.
 생성 헤더와 컴파일 작업 디렉터리가 유지되어 있어야 한다.
+
+전체 DB 대신 색인 진단과 관련된 TU만 실행할 수도 있다.
+
+```sh
+.venv/bin/gkiris ast-fallback-plan --index output/phase1/source-index.json \
+  --build output/phase1/build.json --output output/phase1/ast-plan.json
+.venv/bin/gkiris ast --build output/phase1/build.json \
+  --plan output/phase1/ast-plan.json --output-dir output/phase1/ast
+```
+
+구문 오류·위치 기반 초기화·미지원 인터페이스 매크로가 있는 C 파일과, include 그래프로
+그 헤더에 닿는 TU를 선택한다. compile command가 닿지 않는 진단 경로는 `unmatched`로
+남는다. 계획은 소스 루트, config 해시, command ID가 일치할 때만 실행한다.
 
 AST 확인은 해당 TU의 타입·필드 연결 근거다. 소스 색인 전체가 Clang으로 검증됐다는 뜻이 아니다.
 타입이 확인된 간접 호출은 같은 구조체·필드의 후보군으로 표시하며, 런타임 객체까지
@@ -186,12 +245,12 @@ AST 확인은 해당 TU의 타입·필드 연결 근거다. 소스 색인 전체
 ### 5. 분석과 조회
 
 ```sh
-.venv/bin/gki-surface analyze --index output/phase1/source-index.json \
+.venv/bin/gkiris analyze --index output/phase1/source-index.json \
   --build output/phase1/build.json --ast output/phase1/ast/manifest.json \
   --output output/phase1/analysis.json
-.venv/bin/gki-surface summary --analysis output/phase1/analysis.json
-.venv/bin/gki-surface explain --analysis output/phase1/analysis.json --handler binder_ioctl
-.venv/bin/gki-surface report --analysis output/phase1/analysis.json --output output/phase1/report.md
+.venv/bin/gkiris summary --analysis output/phase1/analysis.json
+.venv/bin/gkiris explain --analysis output/phase1/analysis.json --handler binder_ioctl
+.venv/bin/gkiris report --analysis output/phase1/analysis.json --output output/phase1/report.md
 ```
 
 AST 자료가 없으면 `--ast`를 생략한다. CLI는 성공 0, 항목 미발견 1, 입력/AST 오류 2를 반환한다.
@@ -209,16 +268,83 @@ AST 전체 함수를 Python 메모리에 한꺼번에 올리지 않지만, 소�
 전체 상한에 걸리면 모든 후보의 추가 경로 검토가 필요하다고 보수적으로 표시한다.
 정상 종료 코드 0은 이 명시된 범위의 결과 생성 성공이며 모든 경로 탐색 완료를 뜻하지 않는다.
 
-모든 JSON은 `schema: gki-surface/1`과 `kind`를 가진다.
+`public_endpoints`는 등록 근거에서 계산한 공개 위치다. `EXACT`만 완성된 파일시스템 경로이며,
+`PARENT_UNRESOLVED`, `DYNAMIC_NAME`, `DEVICE_NODE_NOT_PROVEN`은 일부 이름만 확인한 상태다.
+Netlink·소켓·파일시스템 형식처럼 원래 경로가 아닌 항목은 `NON_FILESYSTEM_IDENTIFIER`로
+구분한다. `ioctl_commands`에는 처리 함수와 직접 helper 사이의 명령 인자 전달, `case` 위치,
+UAPI 정의 위치와 `_IO*` 인자가 들어간다. `_IOC()` 직접 조립이나 함수 포인터 dispatch를
+일반적으로 해석하지는 않는다.
+
+큰 JSON을 행 단위로 조회하고 반복 실행의 변경분만 반영하려면 SQLite 저장소를 사용한다.
+
+```sh
+.venv/bin/gkiris analysis-store --analysis output/phase1/analysis.json \
+  --output output/phase1/analysis.sqlite3 --jsonl output/phase1/analysis.jsonl
+```
+
+`candidates`, `registration_paths`, `endpoints`, `ioctl_commands` 테이블을 후보 ID 기준으로
+upsert한다. 결과 요약은 `inserted`, `updated`, `unchanged`, `removed`를 구분한다.
+
+새로 만드는 모든 JSON은 `schema: gki-surface/2`와 `kind`를 가진다. v1 입력은
+호환 가능한 문서만 읽을 때 v2로 변환한다. 입력 파일 해시가 없는 구형
+`probe_report`처럼 결론을 다시 계산할 수 없는 문서는 변환을 거부한다. 파일로
+변환하려면 입력과 다른 출력 경로를 지정한다.
+
+```sh
+.venv/bin/gkiris schema-upgrade --input old.json --output current.json
+```
+
 분석기는 AST의 소스 루트·설정 해시·명령 ID/파일/소스 해시/모듈 구분을
 빌드 입력과 대조한다. 명령이 다르면 입력 오류로 중단한다. 개별 AST 근거는
 해당 명령의 TU와 근거 파일 해시가 색인 및 현재 소스와 일치할 때만 사용한다.
 분석 결과의 인터페이스와 시스템 콜 `source.sha256`은 결과 생성 시 읽은
 소스 파일의 해시다. 이 검사는 AST에 포함된 모든 헤더의 동일 출처나
-빌드 산출물과의 동일 실행을 증명하지 않는다. 전체 실행 출처 검증은
-[AST 실행 기록과 결합 계약](repro/ast-run-record.md)을 따른다.
+빌드 산출물과의 동일 실행을 증명하지 않는다. 여러 실행을 결합할 때는 각 run의
+`run-record.json`, 입력 build 해시, 명령 ID, 완료 상태를 `ast-merge`가 다시 검사한다.
 
-## 상태의 의미
+## 실기기에서 직접 열기 확인
+
+연결된 Android 기기가 있으면 `collect`로 `/dev`와 기기 빌드 ID를 수집한다.
+`examples/probes-shell-smoke.json`을 복사해 대상 후보의 `target_id`와 경로를
+원본 분석에서 확인한 값으로 채운다. 현재 프로브가 실행하는 연산은 지정한
+주체의 `openat`과 `getpid`다. 대상 장치의 `read`·`write`·`ioctl`은 실행하지 않는다.
+
+```sh
+.venv/bin/gkiris collect --serial DEVICE_SERIAL \
+  --output-dir output/device-snapshot
+.venv/bin/gkiris probe-build --cc /path/to/android-target-clang \
+  --output output/device-probe-runner
+.venv/bin/gkiris probe-predict \
+  --catalog output/device-probes.json --snapshot output/device-snapshot/snapshot.json \
+  --output output/device-prediction.json
+.venv/bin/gkiris probe-run \
+  --snapshot output/device-snapshot/snapshot.json \
+  --catalog output/device-probes.json --prediction output/device-prediction.json \
+  --runner output/device-probe-runner --build output/phase1/build.json \
+  --vmlinux /path/to/same-build/vmlinux --serial DEVICE_SERIAL \
+  --confirm-precondition PROBE_ID --output-dir output/device-run
+.venv/bin/gkiris probe-report \
+  --catalog output/device-probes.json --snapshot output/device-snapshot/snapshot.json \
+  --run output/device-run/run.json --prediction output/device-prediction.json \
+  --analysis output/phase1/analysis.json --build output/phase1/build.json \
+  --vmlinux /path/to/same-build/vmlinux --linkage output/phase1/linkage.json \
+  --output-dir output/device-report
+.venv/bin/gkiris analysis-enrich \
+  --analysis output/phase1/analysis.json \
+  --probe-report output/device-report/report.json \
+  --probe-run output/device-run/run.json \
+  --output output/phase1/analysis-with-device.json
+```
+
+`probe-run`은 각 프로브의 선행 조건을 확인한 ID만 실행한다. 실행 빌드가
+일치하지 않거나 ELF 처리 함수 포함, 원본 프로브 출력, 주체가 검증되지
+않으면 `runtime_observations.state`는
+`OBSERVATION_NOT_ATTRIBUTED_TO_CANDIDATE`다. 모든 근거가 일치할 때에도
+성공 또는 실패는 그 주체가 그 시점에 그 `/dev` 경로를 연 결과만 뜻한다.
+위 순서를 한 번에 실행하려면 `scripts/run-device-open-check.sh --help`에서
+인자를 확인한다. 스크립트도 검토한 카탈로그와 명시한 프로브 ID가 필요하다.
+
+## 결과 상태 읽기
 
 | 축 | 주요 상태 | 의미 |
 |---|---|---|
@@ -234,15 +360,16 @@ AST 전체 함수를 Python 메모리에 한꺼번에 올리지 않지만, 소�
 일반 오류 반환 함수를 스텁으로 취급하지 않는다. `COMPILED`와 파일 심볼의 존재만으로
 최종 바이너리 포함이나 실제 기기 등록을 확정하지 않는다.
 
-## 알고리즘 경계
+## 분석 범위와 한계
 
 - 일반 Make 언어 전체를 구현하지 않는다. 복잡한 변수 확장/조건부 make는 미확인이다.
 - 구조체·함수 간 연결은 지원 규약에 한정된다. 별칭 덮어쓰기, arbitrary pointer arithmetic,
   함수 포인터 집합, 동적 할당 객체의 완전한 points-to 분석은 수행하지 않는다.
-- 소스 함수 그래프는 모델 관련 파일에서 수집한다. 경로 탐색은 함수별 최대 8경로,
+- 소스 함수 그래프는 모델 관련 파일에서 수집한다. 경로 탐색은 일반 함수별 최대 8경로,
+  등록 호출을 직접 담은 함수별 최대 32경로,
   깊이 24, 객체 연결 깊이 12, 인자 추적 깊이 6으로 제한하며 상한 도달을 보고한다.
 - 순환이나 상한·미지원으로 경로를 찾지 못해도 등록 불가능으로 판정하지 않는다.
-- 실제 바이너리의 syscall weak-alias/링크 검증, 범용 간접 호출 해소, 전체 커널 Clang
-  검증과 독립 검토 데이터셋은 아직 완료 여부를 별도 확인해야 한다.
+- syscall ELF 연결과 전체 AST·독립 검토는 검증한 GKI 빌드에 한정된다.
+  다른 빌드에서는 해당 입력을 다시 수집·대조해야 하며 범용 간접 호출 해소는 수행하지 않는다.
 
 이 문서의 명령은 재현 절차이며, 실제 실행 여부·성공 여부는 결과 JSON과 검증 기록으로 확인한다.

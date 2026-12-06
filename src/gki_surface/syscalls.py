@@ -31,8 +31,15 @@ def _logical_lines(source: str) -> list[tuple[int, str]]:
 
 
 def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str] | None = None) -> list[dict]:
+    compat_header = root / "arch/arm64/include/asm/unistd32.h"
+    compat_table = root / "arch/arm64/tools/syscall_32.tbl"
+    # Newer arm64 trees generate the compat declarations from this table.
+    compat_path = (compat_table if compat_table.is_file() and
+                   (not compat_header.is_file() or
+                    re.search(r"#\s*include\s*<asm/unistd_32\.h>", compat_header.read_text()))
+                   else compat_header)
     tables = [("native", root / "include/uapi/asm-generic/unistd.h"),
-              ("compat", root / "arch/arm64/include/asm/unistd32.h")]
+              ("compat", compat_path)]
     result = []
     kbuild = Kbuild(root)
     implementations = {}
@@ -86,22 +93,36 @@ def syscall_inventory(root: Path, config: Config, index: dict, symbols: set[str]
         content_bytes = path.read_bytes()
         content = content_bytes.decode("utf-8")
         source_hash = hashlib.sha256(content_bytes).hexdigest()
-        guards, numbers = preprocessor_guards(content), {}
-        for line, raw in _logical_lines(content):
-            define = re.match(r"\s*#define\s+(__NR\w*)\s+(\d+)\s*(?:/\*.*)?$", raw)
-            if define:
-                numbers[define[1]] = int(define[2])
-            match = re.match(r"\s*(__SYSCALL|__SC_COMP|__SC_3264|__SC_COMP_3264)\s*\(([^)]+)\)", raw)
-            if not match:
-                continue
-            args = [a.strip() for a in match[2].split(",")]
-            if len(args) < 2:
-                continue
-            number, handler = args[0], args[1]
-            # asm-generic selects the 64-bit implementation for native arm64.
-            if abi == "native" and match[1] in {"__SC_3264", "__SC_COMP_3264"} and len(args) >= 3:
-                handler = args[2]
-            guard = guards[line - 1]
+        declarations = []
+        numbers = {}
+        if path.suffix == ".tbl":
+            # NR ABI NAME [NATIVE] [COMPAT], as consumed by scripts/syscalltbl.sh.
+            for line, raw in enumerate(content.splitlines(), 1):
+                columns = raw.split("#", 1)[0].split()
+                if len(columns) < 3 or not columns[0].isdecimal():
+                    continue
+                handler = (columns[4] if len(columns) >= 5 and columns[4] != "-" else
+                           columns[3] if len(columns) >= 4 and columns[3] != "-" else
+                           "sys_ni_syscall")
+                declarations.append((line, columns[0], handler, "1"))
+        else:
+            guards = preprocessor_guards(content)
+            for line, raw in _logical_lines(content):
+                define = re.match(r"\s*#define\s+(__NR\w*)\s+(\d+)\s*(?:/\*.*)?$", raw)
+                if define:
+                    numbers[define[1]] = int(define[2])
+                match = re.match(r"\s*(__SYSCALL|__SC_COMP|__SC_3264|__SC_COMP_3264)\s*\(([^)]+)\)", raw)
+                if not match:
+                    continue
+                args = [a.strip() for a in match[2].split(",")]
+                if len(args) < 2:
+                    continue
+                number, handler = args[0], args[1]
+                # asm-generic selects the 64-bit implementation for native arm64.
+                if abi == "native" and match[1] in {"__SC_3264", "__SC_COMP_3264"} and len(args) >= 3:
+                    handler = args[2]
+                declarations.append((line, number, handler, guards[line - 1]))
+        for line, number, handler, guard in declarations:
             evaluated_guard = re.sub(r"defined\s*\(\s*(\w+)\s*\)", defined, guard)
             enabled = context.evaluate(evaluated_guard, False)
             if abi == "compat" and config.value("CONFIG_COMPAT") == "n":

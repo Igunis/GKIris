@@ -1,7 +1,18 @@
 #include "config.h"
 #include "interfaces.h"
 static int effect;
-static long live_ioctl(void *f, unsigned int c, unsigned long a) { effect++; return -25; }
+static long live_ioctl(void *f, unsigned int c, unsigned long a) {
+    switch (c) {
+    case DEMO_GET:
+        effect++;
+        return 0;
+    case DEMO_SET:
+        effect += 2;
+        return 0;
+    default:
+        return -25;
+    }
+}
 static long empty_ioctl(void *f, unsigned int c, unsigned long a) { return -25; }
 static int callback(void *p) { effect++; return 0; }
 static const struct file_operations demo_fops = {

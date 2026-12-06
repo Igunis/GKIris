@@ -8,6 +8,7 @@ from pathlib import Path
 import ijson
 
 from .rules import TYPES, CONTAINERS
+from .model import digest
 
 
 def walk(node):
@@ -60,11 +61,27 @@ def call_facts(body):
 
 
 def summarize_ast(path: Path, root: Path, translation_unit: str,
-                  directory: Path | None = None) -> tuple[list, list]:
+                  directory: Path | None = None,
+                  source_aliases: list[Path] | None = None) -> tuple[list, list]:
     records, facts, functions = {}, [], []
     directory = root if directory is None else directory
     main_file = (root / translation_unit).resolve()
     current_file = str(main_file)
+    root = root.resolve()
+    aliases = [alias.resolve() for alias in (source_aliases or [])]
+
+    @lru_cache(maxsize=256)
+    def relative_source(source: Path) -> str | None:
+        resolved = source.resolve()
+        if resolved.is_relative_to(root):
+            return resolved.relative_to(root).as_posix()
+        for alias in aliases:
+            if resolved.is_relative_to(alias):
+                relative = resolved.relative_to(alias)
+                current = root / relative
+                if current.is_file() and resolved.is_file() and digest(current) == digest(resolved):
+                    return relative.as_posix()
+        return None
 
     @lru_cache(maxsize=2)
     def source_bytes(source: Path) -> bytes | None:
@@ -103,10 +120,7 @@ def summarize_ast(path: Path, root: Path, translation_unit: str,
                 # Clang emits relative locations against its execution cwd.
                 # Generated headers there must not borrow a source-tree path.
                 source = directory / source
-            try:
-                relative = source.resolve().relative_to(root.resolve()).as_posix()
-            except ValueError:
-                relative = None
+            relative = relative_source(source)
             if declaration.get("kind") == "RecordDecl" and declaration.get("name"):
                 fields = [x["name"] for x in declaration.get("inner", []) if x.get("kind") == "FieldDecl" and "name" in x]
                 if fields:

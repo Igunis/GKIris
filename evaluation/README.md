@@ -1,124 +1,84 @@
-# 독립 수작업 평가 자료
+# 평가 설계와 검증 자료
 
-이 디렉터리는 `gki_surface` 분석 결과를 정답으로 사용하지 않고, 고정한 GKI 원본 소스와 빌드 입력을 사람이 직접 확인한 기록을 보관한다. `pilot_cases.json`의 세 건은 기록 형식을 시험하기 위한 **개발용 예시**이며 최종 정확도 계산에 넣지 않는다.
+분석기의 미구현 개선 과제와 완료 조건은 [TODO](../TODO.md)에서 관리한다. 이 디렉터리는
+현재 규칙의 평가 입력과 검사 코드만 보관한다.
 
-## 작업 단위와 판정 축
+## 문제와 목적
 
-한 사례는 `인터페이스 대상 × 연산 × ABI` 연결이다. 같은 핸들러가 다른 대상에서 사용되면 별도 사례로 남긴다. ioctl 명령 값·인자 의미나 앱의 실제 접근 권한은 기록 범위 밖이다.
+분석 결과 자체를 정답으로 삼으면 후보 누락과 잘못된 연결을 확인할 수 없다. 이 디렉터리에는 원본 소스·설정·빌드 산출물에서 사람이 따로 읽은 사례와, 저장된 분석 결과를 대조하는 코드를 둔다. 평가 단위는 `인터페이스 대상 × 연산 × ABI`다. 같은 처리 함수가 다른 대상에 쓰이면 별도 사례로 기록한다.
 
-각 사례에 다음을 분리해 기록한다.
+## 사례 선정
 
-| 축 | 기록 방법 |
-|---|---|
-| 소스 후보 | 객체와 연산 필드 또는 생성 호출이 실제 소스에 있는지 |
-| 핸들러 연결 | 객체→필드→함수 연결을 보여주는 원본 소스 위치 |
-| 빌드 포함 | 검증된 최종 `.config`·컴파일 명령·산출물이 오기 전에는 `PENDING_VERIFIED_BUILD` |
-| 등록·생성 경로 | 소스상 경로와 그 경로의 조건. 발견한 경로를 실제 성공으로 표현하지 않음 |
-| 실행 조건 | initcall, 모듈 로드, 장치 생성, 마운트, 유효한 입력 등 남은 조건 |
-| 미확인 | 증거가 부족한 축을 추측해 채우지 않고 이유와 함께 보류 |
+GKI `common`의 커밋 `00ed7c2479b4cbaa697060c41f683f2e3666edea`를 기준으로 파일 해시를 저장했다. 소스 사례는 분석 결과를 보기 전에 객체·연산·처리 함수·등록 경로를 읽어 고정했다. `selection_*.md`에는 선정 날짜와 이유, `source_snapshot*.json`에는 소스 HEAD와 검토 파일 해시가 있다. `pilot_cases.json` 세 건은 기록 형식을 시험한 개발 사례로, 독립 성능 집계에 넣지 않는다.
 
-각 `source_snapshot*.json`은 소스 HEAD와 검토 파일 해시를 기록한다. HEAD만으로 동일한 입력이라고 간주하지 않는다. 현재 독립 평가 표본은 깨끗한 `android14-6.1 common`의 `00ed7c2479b4cbaa697060c41f683f2e3666edea`에 고정했다. 원래 사례집의 스냅샷은 현재 소스와 별도로 보존한다.
+2026-11-17에 개발·보류 사례 45건을 비교 전에 고정했다. 시스템 콜, 파일·익명 FD, ioctl, 블록, 소켓, procfs·debugfs, sysfs·configfs, sysctl, Netlink의 9개 계열에서 각각 최소 5건과 보류 사례 1건을 포함한다. 이후 규칙 수정에 사용한 보류 사례는 수정 후 독립 성능으로 다시 세지 않는다. 원래 라벨은 보존하고 회귀 확인으로 분리한다.
 
-## 독립성·표본 선정 절차
+## 판정 기준
 
-1. 분석기 JSON, 현재 회귀 시험의 기대값, touch·sky의 후보 판정을 보지 않고 **원본 소스**에서 사례를 고른다. `pilot_cases.json`은 이미 개발 중 살펴본 예시이므로 평가 표본에서 제외한다.
-2. 시스템 콜, 파일·문자 장치·익명 FD, ioctl, 블록 장치, 소켓, procfs·debugfs, sysfs·configfs, sysctl, Netlink의 9개 계열에서 최소 5건씩 선정한다. 정상 연결만이 아니라 설정상 제외·조건부·미확인 사례도 포함한다.
-3. 계열별 최소 1건은 보류 표본으로 지정하고, 구현이 고정되기 전에는 그 라벨을 개발에 사용하지 않는다. 선정 기준·라벨·소스 근거를 비교 실행 전에 커밋으로 고정한다.
-4. touch의 빌드 결과가 오면 동일한 소스 상태와 설정인지 먼저 확인한다. 일치하지 않으면 기존 라벨을 임의로 수정하지 않고 별도 스냅샷으로 다룬다.
-5. 개발에 사용한 사례와 최종 보류 사례의 결과를 구분한다. 표본에서 계산한 정확도·판단 가능 비율을 전체 커널 재현율이라고 주장하지 않는다.
+| 확인 항목 | 근거 | 보류 조건 |
+| --- | --- | --- |
+| 소스 후보 | 원본 선언·생성 호출의 파일·줄·해시 | 해당 구문이 없거나 입력이 다름 |
+| 처리 함수 | 객체의 필드와 함수 연결 | 별칭이나 매크로 연결을 확인하지 못함 |
+| 빌드 포함 | 최종 `.config`, 컴파일 명령, 동일 빌드 산출물 | 설정 조각뿐이거나 빌드 출처가 불일치 |
+| 등록 경로 | 소스의 생성·등록 호출과 조건 | 해석하지 못한 호출·조건이 남음 |
+| 런타임 | 대응 기기의 원본 프로브 관측 | 기기·빌드·주체 근거가 없음 |
 
-## 현재 파일
+`validate_cases.py`는 사례 형식, 파일 해시와 근거 줄을 검사한다. 코드가 소스 근거의 의미까지 증명하지는 않는다. `project_analysis.py`는 저장된 분석을 사례의 정확한 위치에 투영한다. 파일 해시가 맞지 않거나 후보가 중복되면 추정하지 않고 `UNKNOWN`으로 둔다. `compare.py`는 판정 가능 비율과 일치율을 분리해 출력한다. 표본 일치율을 전 커널 재현율로 해석하지 않는다.
 
-- `source_snapshot.json`: 이번 수작업 검토의 소스 HEAD와 검토 파일 SHA-256.
-- `pilot_cases.json`: procfs, 익명 FD, 문자 장치의 첫 개발용 사례 3건. 빌드·실기기 결과는 아직 확인하지 않음.
-- `development_cases.json`: 소스에서 독립적으로 검토한 Binder ioctl, eventfd, 블록 VFS,
-  소켓, procfs, sysfs, sysctl, Netlink 및 ARM64 native/AArch32 compat 시스템 콜
-  10건. 계획한 9개 계열 모두 최소 1건씩 있지만 최종 보류 표본은 아님.
-- `validate_cases.py`: 소스 파일 해시, 사례 필수 필드, 근거 파일·줄 번호를 확인. 근거의 **의미**가 옳다는 증명은 아님.
-- `project_analysis.py`: 대용량 분석 JSON을 스트리밍하며 `analysis_locator`와 정확히 일치하는 항목을 사례별 예측으로 바꿈. 검토 스냅샷과 분석 항목의 소스 파일 해시가 다르거나 없으면 판단을 보류함.
-- `compare.py`: 미확인·판단 보류를 따로 집계하고, 사례 표본의 판정 정확도와 판단 가능 비율을 분리함.
-- `coverage.py`: 계획한 9개 계열의 사례 수와 보류 표본 최소 수를 검사하되 전 커널 재현율로 해석하지 않음.
-- `known_gaps.md`: 개발용 사례에서 드러난 분석기 연결 누락과 오연결 방지 조건.
-- `holdout_build_gold_00ed7c_20261117.json`: 현재 GKI 빌드의 독립 보류 표본 10건에 대해 원본 `.config`·컴파일 명령·Kbuild·`System.map`을 검토한 빌드 포함 근거. compat `openat2`는 전처리 출력과 ELF 테이블 슬롯도 대조함. 기존 `PENDING_VERIFIED_BUILD` 소스 라벨은 수정하지 않음.
-- `run_build_holdout.py`·`compare_build_gold.py`: 고정된 빌드 근거와 분석 출력의 해시를 대조하고 9계열 보류 표본을 다시 투영·채점함.
+## 검증 결과
 
-현재 작업 공간에서의 형식·스냅샷 확인 예시:
+- 최종 `.config`가 있는 GKI 5.10과 Motorola 13에서 결과 상태별 비맹검 표본 20건의 파일·콜백 판정이 20/20 일치했다. 조건부 등록 경로 4건도 원본에서 확인했다. 등록 경로 미확인 4건은 음성 정답으로 채점하지 않았다. 표본은 [`config_status_audit.json`](manual_review/config_status_audit.json), 검사는 `check_status_audit.py`에 있다.
+- `drivers/`, `fs/`의 리터럴 `file_operations.unlocked_ioctl` 정의를 소스에서 먼저 고른 30건은 저장된 결과와 새 Kbuild 결과에서 각각 30/30 발견됐다. 범위 밖 `arch/x86/`가 포함된 첫 표본은 19/20으로 별도 보존했다. [`source_first_holdout_in_scope.json`](manual_review/source_first_holdout_in_scope.json)과 `check_source_first_holdout.py`를 참조한다.
+- 분석 결과에서 먼저 고른 파일 연산 후보 24건은 처리 함수와 상태를 가린 뒤 원본 C 초기화 구문으로 검토했다. 객체·필드·함수 연결 24/24가 일치했다. [`output_first_blind_sheet.json`](manual_review/output_first_blind_sheet.json), [`output_first_source_review.json`](manual_review/output_first_source_review.json), `check_output_first_blind.py`에 원본을 남겼다.
+- 2026-12-04에는 기존 규칙 수정과 분리해 GKI 6.12, Motorola 13, OnePlus 11, Xiaomi 14에서 `read`·`write`·`mmap`·`unlocked_ioctl` 리터럴 대입을 소스 우선으로 4건씩 고정했다. 파일 해시와 객체·필드·함수·줄을 고정한 뒤 저장된 분석을 처음 대조했으며 16/16이 정확히 한 번 발견됐다. [`expanded_source_holdout.json`](manual_review/expanded_source_holdout.json)과 `check_expanded_source_holdout.py`를 사용한다. 이 결과에 맞춰 규칙을 수정하지 않았다.
+- GKI 6.1의 고정 빌드 보류 표본 10건에서는 소스·함수·빌드 포함이 각각 10/10 일치했다. 등록 경로는 최초 9건 판정·9건 일치·1건 보류였다. 보류된 블록 사례를 수정에 사용한 뒤 10/10 경로가 판정됐으나, 개선 후 독립 보류 성능으로 계산하지 않는다. `holdout_build_gold_00ed7c_20261117.json`과 `run_build_holdout.py`에 빌드 근거가 있다.
+- GKI 6.1의 실제 컴파일 명령 2,868건과 Kbuild 분류의 대조 결과는 [보고서](../REPORT.md)에 있다. `check_compiled_selection.py`는 해시가 맞는 컴파일 파일을 `EXCLUDED`로 분류하면 실패한다.
+- 공개 경로와 ioctl 명령 형식은 고정한 작은 소스에서 사람이 먼저 읽은 `/dev`·procfs·debugfs 경로 3개와 `_IOR`·`_IOW` 명령 2개를 대조했다. 파일 해시와 정답은 `public_surface_gold.json`, 검사는 `test_public_surface.py`에 있다.
+- GKI 6.12 `surface_aggregator_cdev`의 wrapper/helper ioctl 5개와 `miscdevice.nodename` 경로를 별도로 고정했다. 원본이 있는 환경에서는 `test_real_public_surface.py`가 두 파일의 SHA-256을 확인한 뒤 명령 인자 전달과 `/dev/surface/aggregator`를 다시 계산한다. 기록은 `manual_review/gki16_surface_aggregator.json`에 있다.
+- `performance_gate.py`는 냉간·온간 색인의 동일성, 온간 파싱 전량 캐시 적중, 메모리·디스크 분석 결과의 동일성, 디스크 보조 색인 재사용, 동일 분석의 두 번째 SQLite 저장이 전부 `unchanged`인지와 작은 입력의 5초 상한을 검사한다. 이 시간 상한은 CI 퇴행 검사용이며 실제 커널 전체의 성능 수치가 아니다.
+
+위 표본은 목적에 맞게 고른 사례다. 리터럴 파일 연산 필드의 검토 결과를 다른 인터페이스 계열의 정확도로 확대하지 않는다. 현재 실기기 근거가 없어 런타임 축은 채점하지 않았다.
+
+## 재실행
+
+저장소 루트에서 실행한다. 실제 소스 대조에는 고정 커밋과 파일 해시가 일치하는 `common` 트리를 지정해야 한다.
 
 ```sh
-python3 evaluation/validate_cases.py --source ../environ/android-kernel-gki/common
+GKI_COMMON_ROOT=/absolute/path/to/common
+.venv/bin/python -m evaluation.validate_cases --source "$GKI_COMMON_ROOT" \
+  --snapshot evaluation/source_snapshot_00ed7c_20261117.json \
+  --cases evaluation/development_cases.json
+.venv/bin/python evaluation/check_status_audit.py
+.venv/bin/python evaluation/check_source_first_holdout.py \
+  --gold evaluation/manual_review/source_first_holdout_in_scope.json \
+  --analysis gki12-5.10 output/board-analysis/gki12-default/analysis-kbuild-current.json \
+  --analysis motorola13 output/board-analysis/motorola13-parrot/analysis-kbuild-current.json \
+  --output output/independent-audit/source-first-in-scope-current.json
+.venv/bin/python evaluation/check_output_first_blind.py \
+  --analysis gki12-5.10 output/board-analysis/gki12-default/analysis-kbuild-current.json \
+  --analysis motorola13 output/board-analysis/motorola13-parrot/analysis-kbuild-current.json \
+  --output output/independent-audit/output-first-blind-current.json
+.venv/bin/python evaluation/check_expanded_source_holdout.py \
+  --gold evaluation/manual_review/expanded_source_holdout.json \
+  --dataset gki16 /path/to/gki16 output/downloaded-eval/gki16-analysis.json \
+  --dataset motorola13 /path/to/motorola13 output/board-analysis/motorola13/analysis.json \
+  --dataset oneplus11 /path/to/oneplus11 output/board-analysis/oneplus11/analysis.json \
+  --dataset xiaomi14 /path/to/xiaomi14 output/board-analysis/xiaomi14/analysis.json \
+  --output output/independent-audit/expanded-source-holdout.json
+.venv/bin/python -m evaluation.performance_gate \
+  --output output/independent-audit/performance-gate.json
 ```
 
-2026-11-17에는 `development_cases.json` 및 `additional_cases_00ed7c_20261117.json`,
-`development_*_00ed7c_20261117.json`, `holdout_batch*_00ed7c_20261117.json`의
-독립 사례 45건을 비교 전에 커밋으로 고정했다. 9개 계열 모두 최소 5건과
-holdout 1건을 충족한다. `pilot_cases.json` 3건은 여기에 포함하지 않는다.
-정상·설정 제외·조건부 경로의 판정 가능 비율은 별도로 집계한다.
-
-기존 블록 VFS holdout 1건은 2026-11-17에 분석기 경로 수정의 근거로 사용했으므로
-후속 독립 holdout 집계에서 제외한다. `holdout_block_refresh_00ed7c_20261117.json`의
-device mapper 블록 2건과 대응 스냅샷은 분석 결과를 보기 전에 작성·검증하고
-`output/verification-20261117/holdout-block-refresh-freeze.json`에 파일 해시를 기록했다.
-탐색 비교 뒤 라벨 바이트가 그대로임을 확인하고 `ad62dbe`로 별도 커밋했으며
-커밋 뒤 비교를 다시 실행해 결과가 같음을 확인했다. 현재 비교에서는
-나머지 원래 holdout 8건과 새 블록 2건을 구분해 집계한다.
+빌드 보류 표본은 동일 빌드의 소스·분석·링크 근거가 준비됐을 때 다음처럼 대조한다.
 
 ```sh
-PYTHONPATH=src ../.venv/bin/python -m evaluation.coverage \
-  --cases evaluation/pilot_cases.json \
-  --cases evaluation/development_cases.json \
-  --output output/phase1/review-coverage.json
-```
-
-## 비교 실행
-
-각 사례의 `analysis_locator`는 분석 결과의 소스 경로·연산·핸들러와, 필요한
-경우 객체 이름을 정확히 지정한다. 일치 항목이 없으면 기준선/분석기의
-`NOT_FOUND`이지 소스 부재 증명이 아니다. 중복으로 일치하면 `UNKNOWN`으로
-보류한다. 시스템 콜은 별도로 ABI·번호·테이블 핸들러 표현식으로 찾으며,
-테이블 엔트리 발견을 최종 구현 확인으로 승격하지 않는다. 아래 명령의
-`pilot` 결과는 도구 동작 시험이며 최종 성능 수치가 아니다.
-투영 시 검토 스냅샷과 분석 결과의 소스 루트 및 사례별 위치 파일 SHA-256을
-대조한다. 해시가 다르거나 이전 형식의 분석 결과에 해시가 없으면 네 판정 축을
-`UNKNOWN`으로 둔다. 색인 이후 소스가 바뀌어 `SOURCE_SNAPSHOT_MISMATCH`가 된
-인터페이스도 오래된 등록 경로를 긍정 근거로 사용하지 않는다. 이 검사는
-사례 위치 파일에 한정되며 관련된 모든 헤더·빌드 입력의 동일성을 대신하지 않는다.
-
-```sh
-PYTHONPATH=src ../.venv/bin/python -m evaluation.project_analysis \
-  --analysis output/phase1/analysis.json --cases evaluation/pilot_cases.json \
-  --source ../environ/android-kernel-gki/common \
-  --snapshot evaluation/source_snapshot.json \
-  --output output/phase1/analyzer-pilot-predictions.json
-PYTHONPATH=src ../.venv/bin/python -m evaluation.compare \
-  --cases evaluation/pilot_cases.json \
-  --predictions output/phase1/analyzer-pilot-predictions.json \
-  --split pilot --output output/phase1/analyzer-pilot-comparison.json
-```
-
-현재 GKI의 대표 AST 분석 결과와 비교 자료는
-[`docs/local-verification-20261117.md`](../docs/local-verification-20261117.md)에 기록한다.
-`ARTIFACTS_PROVIDED`는 산출물 파일의 존재만 가리킨다. 별도 빌드 실행 기록과
-입력·산출물 해시가 일치하는 `inventory-link --build-evidence` 결과를
-`project_analysis --linkage`로 지정하면, 컴파일 단위와 유일한 `System.map`
-핸들러 심볼이 확인된 빌트인 사례만 빌드 포함을 판정한다. 시스템 콜은 같은
-분석·빌드의 `--syscall-link` ELF 슬롯 근거가 필요하다. 하나라도 없으면
-`UNKNOWN`으로 보류한다. 실제 기기 실행 결과는 이 도구에 입력되지 않는다.
-비교 결과에는 전체 합계뿐 아니라 계열별 판단 가능 비율과 판정 정확도를 남긴다.
-
-현재 GKI의 독립 빌드 보류 표본은 다음 명령으로 재실행한다. 원래 블록 VFS
-사례는 수정에 사용했으므로 제외했고, compat `openat2`와 새 device mapper
-2건을 포함한다. 빌드 근거 라벨은 결과 투영 전에 `89d29f5`까지 커밋했다.
-
-```sh
-taskset -c 1 nice -n 19 ionice -c 3 /tmp/gki-analyzer-venv/bin/python -m evaluation.run_build_holdout \
+.venv/bin/python -m evaluation.run_build_holdout \
   --gold evaluation/holdout_build_gold_00ed7c_20261117.json \
-  --analysis output/verification-20261117/gki-analysis-v6-representative.json \
-  --linkage output/verification-20261117/linkage-attested-current.json \
-  --syscall-link output/verification-20261117/syscall-link-current.json \
-  --source ../android_gki_kernel/common \
-  --output-dir output/verification-20261117
+  --analysis output/verification-20261117/gki-analysis-full-ast-v2.json \
+  --linkage output/verification-20261117/linkage-attested-full-v2.json \
+  --syscall-link output/verification-20261117/syscall-link-full-v2.json \
+  --source "$GKI_COMMON_ROOT" \
+  --output-dir output/holdout-check
 ```
 
-현재 보류 표본 10건에서 소스·핸들러·빌드 포함은 각각 10/10 일치했고,
-등록 경로는 9건 판정·9건 일치·1건 보류다. 이는 그 표본과 해시가 일치한
-빌드에만 적용된다. 런타임 축은 기기 근거가 없어 채점하지 않았다.
+빌드 산출물 연결 없이 `ARTIFACTS_PROVIDED`만 있는 경우에는 빌드 포함으로 채점하지 않는다. 시스템 콜은 동일 분석·빌드의 `syscall-link` ELF 슬롯 근거가 필요하다. 빌드·실행 경로의 자세한 증거 수준은 [보고서](../REPORT.md)를 따른다.

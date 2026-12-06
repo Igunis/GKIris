@@ -2,6 +2,9 @@
 #define module_init(fn)
 #define module_platform_driver(driver)
 typedef long (*ioctl_fn)(void *, unsigned int, unsigned long);
+struct demo_arg { int value; };
+#define DEMO_GET _IOR('D', 1, struct demo_arg)
+#define DEMO_SET _IOW('D', 2, struct demo_arg)
 struct file_operations { ioctl_fn unlocked_ioctl; ioctl_fn compat_ioctl; int (*open)(void *); };
 struct miscdevice { const char *name; const struct file_operations *fops; };
 struct cdev { const struct file_operations *ops; };

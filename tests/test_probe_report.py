@@ -1,4 +1,5 @@
 import csv
+import copy
 import json
 import shutil
 import tempfile
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from gki_surface.model import SCHEMA, digest, read_json, write_json
 from gki_surface.build_match import verify_build_match, vmlinux_build_id
+from gki_surface.evidence_attach import attach_probe_report
 from gki_surface.probe import build_runner
 from gki_surface.probe_report import write_report
 
@@ -138,6 +140,22 @@ class ProbeReportTests(unittest.TestCase):
         document = (self.output / "report.html").read_text()
         self.assertIn("&lt;script&gt;", document)
         self.assertNotIn("<script>", document)
+
+    def test_report_is_recomputed_before_attachment(self):
+        self.run["prediction_sha256"] = digest(self.prediction_path)
+        write_json(self.run_path, self.run)
+        report = write_report(self.catalog_path, self.snapshot_path, self.run_path, self.output,
+                              analysis_path=self.analysis_path, prediction_path=self.prediction_path)
+        analysis = copy.deepcopy(self.analysis)
+        analysis["summary"] = {}
+        attached = attach_probe_report(analysis, self.analysis_path, report,
+                                       self.output / "report.json", self.run_path)
+        self.assertEqual(attached["interfaces"][0]["runtime_observations"][0]["state"],
+                         "OBSERVATION_NOT_ATTRIBUTED_TO_CANDIDATE")
+        report["rows"][0]["runtime_presence"] = "ABSENT"
+        with self.assertRaisesRegex(ValueError, "differs from recomputed"):
+            attach_probe_report(copy.deepcopy(analysis), self.analysis_path, report,
+                                self.output / "report.json", self.run_path)
 
     def test_matched_running_build_and_attested_handler_symbol(self):
         build_path, vmlinux = self.matched_build()

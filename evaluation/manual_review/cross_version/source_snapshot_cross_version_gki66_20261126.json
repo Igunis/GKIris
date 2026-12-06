@@ -1,0 +1,17 @@
+{
+  "schema": "source-snapshot/1",
+  "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/SM-F766N_KOR_16_Opensource/aosp/common",
+  "head": "71955ed4b3385b08298ace8fa609c84dbbba74fe",
+  "sha256": {
+    "block/fops.c": "2dfbc7e1636d8a0e9a135d53c0cbfe024b795cb46021d40747ab142771a8359f",
+    "drivers/base/core.c": "11e7697ba90863932c70c94f5afd1bd38ccbd9941880b92eff6a37aa53353374",
+    "drivers/md/dm.c": "114197fa83e5af658e6c867a2cd413bedab5339dde9ef1b1a8dcce3915a41d0a",
+    "fs/inode.c": "4fa4da2ef1e609556511742d118e93d15b374033f8be4c3e4b40324eae2437d9",
+    "fs/proc/softirqs.c": "b9a7c5104ad42330f05f547f0eeb2053702994d28478620f001df8c45777f6e3",
+    "fs/timerfd.c": "d7eb6e7bdf4e7207ec73c55c3bd142d87978c14a297f85a80a4c5cc52cdd6c64",
+    "fs/userfaultfd.c": "87a46d41f9aeff83f1bea3656f62eb9f4bf3485e697f9d6ddb4869edd3115e5e",
+    "kernel/panic.c": "c4029f8ccd4b45bb1d750e8898e170d00c86e37f9c1821958010fbce20bbb206",
+    "net/ipv4/af_inet.c": "361ecf3ca553c2760742569ff8cc08d1be26f307dcd363fab79a64606926e747",
+    "net/netlink/genetlink.c": "50adf75d7fdc03c05c0aa18e1396340b284dd997fc9e44381f83b5309584af4b"
+  }
+}

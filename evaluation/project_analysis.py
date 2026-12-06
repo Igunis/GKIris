@@ -12,7 +12,8 @@ import ijson
 from evaluation.validate_cases import validate
 
 
-CREATION_APIS = {"anon_inode_getfd", "anon_inode_getfile", "anon_inode_getfd_secure",
+CREATION_APIS = {"anon_inode_getfd", "anon_inode_getfile", "anon_inode_getfile_fmode",
+                 "anon_inode_create_getfd", "anon_inode_create_getfile", "anon_inode_getfd_secure",
                  "anon_inode_getfile_secure", "alloc_file_pseudo", "alloc_file_clone",
                  "init_special_inode"}
 METADATA = {"schema", "kind", "source_root", "source_digest", "config_sha256", "build_status"}
@@ -26,8 +27,8 @@ def read_metadata(path: Path) -> dict:
                 result[prefix] = value
                 if result.keys() >= METADATA:
                     break
-    if result.get("schema") != "gki-surface/1" or result.get("kind") != "analysis":
-        raise ValueError("expected a gki-surface/1 analysis document")
+    if result.get("schema") not in {"gki-surface/1", "gki-surface/2"} or result.get("kind") != "analysis":
+        raise ValueError("expected a supported gki-surface analysis document")
     if result.keys() < METADATA:
         raise ValueError(f"analysis metadata is incomplete: {sorted(METADATA - result.keys())}")
     return result

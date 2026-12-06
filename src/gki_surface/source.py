@@ -14,6 +14,7 @@ import zlib
 from bisect import bisect_right
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from importlib.metadata import version
 from pathlib import Path
 
 from tree_sitter import Language, Parser
@@ -25,6 +26,7 @@ from .rules import (CONTAINERS, DRIVER_MACROS, REGISTRATION_MACROS, REGISTRATION
                     ROOT_MACROS, RULE_VERSION, TYPES, USB_FUNCTION_INIT_MACROS)
 
 IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
+EXTRACTOR_VERSION = "c-source-facts/3"
 
 
 def cpuregs_definition(all_nodes, data, guards):
@@ -193,7 +195,86 @@ def initializer_entries(name, declaration, init, data, guards):
     return entries or [(name, init, None)]
 
 
+def normalize_leading_cr(data: bytes) -> bytes:
+    """Keep LF row numbers and byte offsets for a stray CR after LF."""
+    return re.sub(rb"(?<=\n)\r(?!\n)", b" ", data)
+
+
+def normalize_do_while_macros(normalized: bytes, code: bytes, directive_lines: list[bool]) -> bytes:
+    """Parse a reviewed Linux do/while macro without changing source offsets.
+
+    for_each_vma_range expands to a while statement. In its do-loop form,
+    Tree-sitter otherwise treats the rest of a file as one large ERROR. Only
+    rewrite the trailing macro when the matching opening brace follows `do`.
+    """
+    output = bytearray(normalized)
+    for match in re.finditer(rb"(?m)^[ \t]*}[ \t]*(for_each_vma_range)[ \t]*\(", code):
+        line = code.count(b"\n", 0, match.start(1))
+        if directive_lines[line]:
+            continue
+        close = code.rfind(b"}", match.start(), match.start(1))
+        depth = 1
+        opening = None
+        for offset in range(close - 1, -1, -1):
+            if code[offset] == 125:
+                depth += 1
+            elif code[offset] == 123:
+                depth -= 1
+                if depth == 0:
+                    opening = offset
+                    break
+        if opening is None or not re.search(rb"\bdo\s*$", code[max(0, opening - 4096):opening]):
+            continue
+        do_line = code.count(b"\n", 0, opening)
+        if directive_lines[do_line]:
+            continue
+        start, end = match.span(1)
+        output[start:end] = b"while" + b" " * (end - start - len(b"while"))
+    return bytes(output)
+
+
+def ioctl_definition_fact(node, path: str, data: bytes, guards: list[str]) -> dict | None:
+    if node.type in {"preproc_def", "preproc_function_def"}:
+        macro_name = text(node.child_by_field_name("name"), data)
+        macro_value = text(node.child_by_field_name("value"), data).strip()
+        if (re.fullmatch(r"[A-Za-z_]\w*", macro_name)
+                and (re.search(r"\b_IO(?:R|W|WR)?\s*\(", macro_value)
+                     or (node.type == "preproc_def"
+                         and re.fullmatch(r"[A-Z][A-Z0-9_]*", macro_name)
+                         and re.fullmatch(r"[A-Z][A-Z0-9_]*", macro_value)))):
+            return {"name": macro_name, "expression": macro_value, "path": path,
+                    "line": node.start_point.row + 1,
+                    "guard": node_guard(node, data, guards),
+                    "origin": "preprocessor_macro" if "(" in macro_value else "preprocessor_alias"}
+    elif node.type == "enumerator":
+        enum_name = text(node.child_by_field_name("name"), data)
+        enum_value = text(node.child_by_field_name("value"), data).strip()
+        if (re.fullmatch(r"[A-Za-z_]\w*", enum_name)
+                and re.search(r"\b_IO(?:R|W|WR)?\s*\(", enum_value)):
+            return {"name": enum_name, "expression": enum_value, "path": path,
+                    "line": node.start_point.row + 1,
+                    "guard": node_guard(node, data, guards), "origin": "enum"}
+    return None
+
+
+def parse_ioctl_definitions(path: str, data: bytes) -> dict:
+    """Extract UAPI command constants without inventorying an unrelated header."""
+    data = normalize_leading_cr(data)
+    parser = Parser(Language(tree_sitter_c.language()))
+    guards = preprocessor_guards(data.decode("utf-8", errors="replace"))
+    root = parser.parse(data).root_node
+    result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [],
+              "layouts": [], "diagnostics": [], "syscalls": [], "includes": [],
+              "ioctl_cases": [], "ioctl_definitions": []}
+    for node in nodes(root):
+        fact = ioctl_definition_fact(node, path, data, guards)
+        if fact is not None:
+            result["ioctl_definitions"].append(fact)
+    return result
+
+
 def parse_file(path: str, data: bytes) -> dict:
+    data = normalize_leading_cr(data)
     parser = Parser(Language(tree_sitter_c.language()))
     decoded = data.decode("utf-8", errors="replace")
     code = lexical_code(data)
@@ -217,9 +298,11 @@ def parse_file(path: str, data: bytes) -> dict:
     # Kernel storage qualifiers are macros, not C syntax. Preserve offsets.
     normalized = re.sub(rb"\b__(?:ro_after_init|read_mostly|initdata|initconst|exitdata|maybe_unused|always_unused|cacheline_aligned|cacheline_aligned_in_smp)\b",
                         lambda m: b" " * len(m[0]), normalized)
+    normalized = normalize_do_while_macros(normalized, code, directive_lines)
     root = parser.parse(normalized).root_node
     result = {"objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
-              "diagnostics": [], "syscalls": [], "includes": []}
+              "diagnostics": [], "syscalls": [], "includes": [], "ioctl_cases": [],
+              "ioctl_definitions": []}
     function_ranges = []
     modeled_macro_calls = set()
     # Filtering false evidence does not resolve the underlying TS parse errors.
@@ -310,6 +393,22 @@ def parse_file(path: str, data: bytes) -> dict:
         if node.type == "ERROR":
             result["diagnostics"].append({"path": path, "line": node.start_point.row + 1,
                                           "reason": "C_SYNTAX_UNRESOLVED", "excerpt": text(node, data)[:160]})
+        definition = ioctl_definition_fact(node, path, data, guards)
+        if definition is not None:
+            result["ioctl_definitions"].append(definition)
+        if node.type == "case_statement":
+            fn = owner(node)
+            switch = ancestor(node, "switch_statement")
+            value = node.child_by_field_name("value")
+            if value is None and node.named_children and not text(node, data).lstrip().startswith("default"):
+                value = node.named_children[0]
+            if fn and switch and value:
+                condition = switch.child_by_field_name("condition")
+                result["ioctl_cases"].append({
+                    "expression": text(value, data).strip(),
+                    "selector": text(condition, data).strip(),
+                    "path": path, "line": node.start_point.row + 1,
+                    "guard": node_guard(node, data, guards), "owner": fn["id"]})
         if node.type == "struct_specifier":
             name_node = node.child_by_field_name("name")
             body = node.child_by_field_name("body")
@@ -527,7 +626,20 @@ def parse_file(path: str, data: bytes) -> dict:
             result["diagnostics"].append({"path": path, "line": line, "reason": "REGISTRATION_MACRO_ARGUMENT_UNRESOLVED", "macro": macro})
             continue
         if api not in REGISTRATIONS:
-            result["diagnostics"].append({"path": path, "line": line, "reason": "UNMODELED_REGISTRATION_API", "macro": macro, "api": api})
+            # module_driver()/builtin_driver() themselves establish that the
+            # first argument is the registered driver object.  A vendor bus's
+            # register function name is not needed to root that object's probe.
+            # Keep non-driver registration macros on the explicit API path.
+            if macro in {"module_driver", "builtin_driver"}:
+                result["roots"].append({"callee": macro, "kind": "driver", "object": name,
+                                        "path": path, "line": line,
+                                        "guard": guards[line - 1], "macro": macro,
+                                        "registration_api": api,
+                                        "origin": "modeled_generic_driver_macro"})
+                continue
+            result["diagnostics"].append({"path": path, "line": line,
+                                          "reason": "UNMODELED_REGISTRATION_API",
+                                          "macro": macro, "api": api})
             continue
         synthetic = f"__gki_surface_{macro}_{line}"
         fn = {"id": identity(path, synthetic, line), "name": synthetic, "path": path, "line": line,
@@ -623,21 +735,27 @@ def source_scope(relative: str) -> str:
     return "TARGET"
 
 
-def index_tree(root: Path, progress=None, workers: int = 4, cache_path: Path | None = None) -> dict:
+def index_tree(root: Path, progress=None, workers: int = 1, cache_path: Path | None = None,
+               stats: dict | None = None) -> dict:
     root = root.resolve()
     result = {"schema": SCHEMA, "kind": "index", "rule_version": RULE_VERSION,
+              "extractor_version": EXTRACTOR_VERSION,
               "source_root": str(root), "architecture": "arm64", "files": [],
               "objects": [], "functions": [], "calls": [], "roots": [], "assignments": [], "layouts": [],
-              "diagnostics": [], "syscalls": [], "includes": []}
+              "diagnostics": [], "syscalls": [], "includes": [], "ioctl_cases": [],
+              "ioctl_definitions": []}
     relevant = re.compile(r"\b(?:" + "|".join(sorted(set(TYPES) | CONTAINERS | set(REGISTRATIONS) | ROOT_MACROS | DRIVER_MACROS | REGISTRATION_MACROS | USB_FUNCTION_INIT_MACROS)) + r")\b|SYSCALL_DEFINE|(?:DEVICE|DRIVER|BUS|CLASS|CONFIGFS)_ATTR|DEFINE_(?:PROC_)?SHOW_ATTRIBUTE|\b(?:DEFINE_DEBUGFS_ATTRIBUTE|CPUREGS_ATTR_RO)\b")
+    ioctl_relevant = re.compile(r"\b_IO(?:R|W|WR)?\s*\(")
     tree_hash = hashlib.sha256()
     count = 0
     include_cache = {}
-    parser_digest = hashlib.sha256(Path(__file__).read_bytes() +
-        Path(__file__).with_name("config.py").read_bytes() +
-        Path(__file__).with_name("rules.py").read_bytes()).hexdigest()
+    # Analysis-policy changes do not invalidate the expensive per-file syntax
+    # cache. Bump EXTRACTOR_VERSION whenever the serialized source facts change.
+    parser_digest = hashlib.sha256((EXTRACTOR_VERSION + "\0" +
+        version("tree-sitter-c")).encode()).hexdigest()
     cache = None
     cached_since_commit = 0
+    cache_hits = cache_misses = 0
     if cache_path:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache = sqlite3.connect(cache_path)
@@ -688,7 +806,9 @@ def index_tree(root: Path, progress=None, workers: int = 4, cache_path: Path | N
                 continue
             entry["sha256"] = hashlib.sha256(data).hexdigest()
             tree_hash.update(relative.encode() + b"\0" + entry["sha256"].encode())
-            lone_cr = path.suffix in {".c", ".h"} and re.search(rb"\r(?!\n)", data)
+            parse_data = normalize_leading_cr(data) if path.suffix in {".c", ".h"} else data
+            decoded = parse_data.decode("utf-8", errors="replace") if path.suffix in {".c", ".h"} else ""
+            lone_cr = path.suffix in {".c", ".h"} and re.search(rb"\r(?!\n)", parse_data)
             if entry["scope"] != "TARGET":
                 entry["status"] = "OUT_OF_SCOPE"
             elif lone_cr:
@@ -697,24 +817,28 @@ def index_tree(root: Path, progress=None, workers: int = 4, cache_path: Path | N
                 entry["status"] = "UNSUPPORTED_LANGUAGE"
             elif path.suffix not in {".c", ".h"}:
                 entry["status"] = "BUILD_OR_ABI_METADATA"
-            elif relative != "init/main.c" and not relevant.search(data.decode("utf-8", errors="replace")):
+            elif relative != "init/main.c" and not relevant.search(decoded) and not ioctl_relevant.search(decoded):
                 entry["status"] = "NO_MODELED_INTERFACE_PATTERN"
             else:
                 try:
                     saved = cache.execute("SELECT payload FROM parsed WHERE path=? AND sha=? AND parser=?",
                         (relative, entry["sha256"], parser_digest)).fetchone() if cache else None
                     if saved:
+                        cache_hits += 1
                         collect(entry, json.loads(zlib.decompress(saved[0])))
                     elif pool:
-                        pending.append((entry, pool.submit(parse_file, relative, data)))
+                        cache_misses += 1
+                        parser_fn = parse_file if relative == "init/main.c" or relevant.search(decoded) else parse_ioctl_definitions
+                        pending.append((entry, pool.submit(parser_fn, relative, parse_data)))
                         if len(pending) >= workers * 4:
                             collect(*pending.pop(0))
                     else:
-                        collect(entry, parse_file(relative, data))
+                        cache_misses += 1
+                        parser_fn = parse_file if relative == "init/main.c" or relevant.search(decoded) else parse_ioctl_definitions
+                        collect(entry, parser_fn(relative, parse_data))
                 except Exception as error:
                     entry["status"], entry["error"] = "PARSE_ERROR", f"{type(error).__name__}: {error}"
             if entry["scope"] == "TARGET" and path.suffix in {".c", ".h"} and not lone_cr:
-                decoded = data.decode("utf-8", errors="replace")
                 line_guards = preprocessor_guards(decoded)
                 for line_number, line in enumerate(decoded.split("\n"), 1):
                     match = re.match(r'\s*#\s*include\s*([<"])([^>"]+)[>"]', line)
@@ -757,8 +881,11 @@ def index_tree(root: Path, progress=None, workers: int = 4, cache_path: Path | N
                     "reason": "POSITIONAL_LAYOUT_UNRESOLVED", "struct": obj["struct"], "object": obj["name"]})
     result["source_digest"] = tree_hash.hexdigest()
     result["extractor_digest"] = parser_digest
-    result["limitations"] = ["Syntax candidates are not compiler type proofs.",
-        "Unknown macro-generated declarations and unsupported languages may hide interfaces.",
-        "Functions in files without a modeled pattern are not part of the source call graph.",
-        "Unknown callees and absent paths never prove non-registration."]
+    if stats is not None:
+        stats.update({"enabled": cache is not None, "hits": cache_hits,
+                      "misses": cache_misses, "extractor_version": EXTRACTOR_VERSION})
+    result["limitations"] = ["문법 기반 후보는 컴파일러의 타입 확인 결과가 아니다.",
+        "해석하지 못한 매크로 선언과 미지원 언어에 인터페이스가 남아 있을 수 있다.",
+        "지원 패턴이 없는 파일의 함수는 소스 호출 그래프에 포함되지 않는다.",
+        "해석하지 못한 호출이나 경로 미발견은 등록 부재의 증거가 아니다."]
     return result

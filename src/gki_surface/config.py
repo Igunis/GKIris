@@ -169,7 +169,10 @@ class Expression:
 
 def physical_lines(source: str) -> list[str]:
     """LF/CRLF rows with terminators, matching Tree-sitter's byte-row convention."""
-    # shortcut: lone CR needs a compiler/Tree-sitter position map before support.
+    # A vendor file may put a stray CR at the start of an LF-delimited row.
+    # Replace it with one space to preserve byte offsets and physical rows.
+    source = re.sub(r"(?<=\n)\r(?!\n)", " ", source)
+    # Other lone CRs may be line endings and need a position map before support.
     if re.search(r"\r(?!\n)", source):
         raise ValueError("Unsupported lone CR in C source; use LF or CRLF")
     return re.findall(r"[^\n]*\n|[^\n]+$", source)

@@ -1,0 +1,17 @@
+{
+  "schema": "source-snapshot/1",
+  "source_root": "/home/igunis/Desktop/SCH/secu/ssa_gki_project/kernel-source-analyzer/output/cross-validation-20261126/mainline-7.3",
+  "head": "84fa46b452b58687931e35dd7165707355714d3d",
+  "sha256": {
+    "block/fops.c": "f69109b6386a9b35ae9368138f56bedb396f9ea9d771a03059664f41c9bf6c66",
+    "drivers/base/core.c": "52247f436f5328d0b174f3350cda7e6d3e9d929de3611b5acb546b502852de2c",
+    "drivers/md/dm.c": "42a3930036bbfdfd131cb2e75d45085a47f559b9abbedde2f5300d9a9a0f45db",
+    "fs/inode.c": "93f7048474c5a6c4f15b6ab3d1e81a994be6240c129c6128eb9bf83de4fd6862",
+    "fs/proc/softirqs.c": "b9a7c5104ad42330f05f547f0eeb2053702994d28478620f001df8c45777f6e3",
+    "fs/timerfd.c": "e2d21c7ce499a4f35aa9215c00724efd33a734adfd4e42b9ab432a9429c80c19",
+    "kernel/panic.c": "7c00ccaf178a60ec6449365e7b240602d0f7d9ac92fba8b80f84acbee81d2344",
+    "mm/userfaultfd.c": "9b192e9f034748347852dfb0dc4da29ce8de14987a10d0faefb5db3daf1eea12",
+    "net/ipv4/af_inet.c": "28961e346fb68b4e39d49728de7e6cd576c3113714bc8f0f58cd05ecdfbb02b6",
+    "net/netlink/genetlink.c": "5074f02d1ba12c836ac3adb89366036f6997512ee380633e8d2ac9efea426801"
+  }
+}

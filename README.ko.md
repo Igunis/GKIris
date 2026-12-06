@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/gkiris-logo.svg" alt="GKIris 로고" width="320">
+</p>
+
 # GKIris
 
 [English](README.md) | 한국어
